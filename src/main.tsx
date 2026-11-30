@@ -4,7 +4,7 @@ import App from './App';
 import './index.css';
 
 // Register Service Worker for Android PWA offline support & native installation
-if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').then(
       (registration) => {

@@ -3,7 +3,7 @@
 // ==============================================================================
 
 import React, { useState, useEffect } from 'react';
-import { Smartphone, Download, CheckCircle2, X, Share2, Sparkles } from 'lucide-react';
+import { Smartphone, Download, X, Sparkles } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
