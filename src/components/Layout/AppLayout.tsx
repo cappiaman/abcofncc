@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { BottomNav, NavTab } from './BottomNav';
+import { InstallAppPrompt } from './InstallAppPrompt';
 import { Company } from '../../types';
 import { Users, AlertTriangle } from 'lucide-react';
 
@@ -41,6 +42,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         pendingApprovalCount={pendingApprovalCount}
         onTabChange={onTabChange}
       />
+
+      {/* Android / PWA 1-Tap App Install Banner */}
+      <InstallAppPrompt />
 
       {/* Admin Action Notification Banner */}
       {isAdmin && pendingApprovalCount > 0 && activeTab !== 'admin' && (
