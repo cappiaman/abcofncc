@@ -14,7 +14,7 @@ import {
   PAID_FROM_SOURCES,
   DEFAULT_COMPANIES,
 } from '../../types';
-import { supabase, triggerExpenseSync, getReceiptImageUrl } from '../../lib/supabase';
+import { supabase, triggerExpenseSync } from '../../lib/supabase';
 import { formatINR, formatDate, formatTime12 } from '../../lib/utils';
 import { ExpenseModal } from './ExpenseModal';
 import { ReceiptPreviewModal } from './ReceiptPreviewModal';
@@ -333,8 +333,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
           {/* Mobile Card View (hidden on lg screens) */}
           <div className="space-y-3 lg:hidden">
             {filteredExpenses.map((exp) => {
-              const hasReceipt = Boolean(exp.receipt_image_path);
-              const thumbUrl = getReceiptImageUrl(exp.receipt_image_path);
+              const attachmentCount = Array.isArray(exp.receipt_attachments)
+                ? exp.receipt_attachments.length
+                : 0;
+              const hasReceipt = Boolean(
+                exp.receipt_image_path || exp.drive_file_url || attachmentCount > 0
+              );
               const isOwner = user?.id === exp.user_id;
               const canEdit = isAdmin || isOwner;
 
@@ -434,10 +438,11 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                       {hasReceipt && (
                         <button
                           onClick={() => setPreviewExpense(exp)}
-                          className="p-1.5 rounded-lg bg-slate-800 text-sky-400 hover:bg-slate-700 transition-colors"
+                          className="p-1.5 rounded-lg bg-slate-800 text-sky-400 hover:bg-slate-700 transition-colors inline-flex items-center gap-1 text-[11px] font-semibold"
                           title="View Receipt"
                         >
                           <Eye className="w-4 h-4" />
+                          {attachmentCount > 1 && <span>{attachmentCount}</span>}
                         </button>
                       )}
 
@@ -490,7 +495,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
                   {filteredExpenses.map((exp) => {
-                    const hasReceipt = Boolean(exp.receipt_image_path);
+                    const attachmentCount = Array.isArray(exp.receipt_attachments)
+                      ? exp.receipt_attachments.length
+                      : 0;
+                    const hasReceipt = Boolean(
+                      exp.receipt_image_path || exp.drive_file_url || attachmentCount > 0
+                    );
                     const isOwner = user?.id === exp.user_id;
                     const canEdit = isAdmin || isOwner;
 
@@ -543,7 +553,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                               className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 font-medium hover:underline"
                             >
                               <Eye className="w-3.5 h-3.5" />
-                              View
+                              {attachmentCount > 1 ? `View (${attachmentCount})` : 'View'}
                             </button>
                           ) : (
                             <span className="text-slate-500">Cash / No file</span>

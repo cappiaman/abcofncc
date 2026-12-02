@@ -157,14 +157,16 @@ create table if not exists public.expenses (
     receipt_image_path text default '', -- Path in Supabase storage bucket
     drive_file_id text default '',
     drive_file_url text default '',
+    receipt_attachments jsonb not null default '[]'::jsonb, -- Array of { path, drive_file_id, drive_file_url, name }
     sync_status text not null check (sync_status in ('pending', 'synced', 'failed')) default 'pending',
     sync_error text default '',
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
 
--- In case table already exists without project_id
+-- In case table already exists without project_id or receipt_attachments
 alter table public.expenses add column if not exists project_id uuid references public.projects(id) on delete set null;
+alter table public.expenses add column if not exists receipt_attachments jsonb not null default '[]'::jsonb;
 
 -- Fast query indexes
 create index if not exists idx_expenses_company_id on public.expenses(company_id);

@@ -182,9 +182,11 @@ const MainContent: React.FC = () => {
         <ExpenseLogger
           companies={companies}
           projects={projects}
-          onExpenseCreated={() => {
+          onExpenseCreated={(keepLogging = false) => {
             loadExpenses();
-            setActiveTab('history');
+            if (!keepLogging) {
+              setActiveTab('history');
+            }
           }}
           defaultCompanyId={selectedCompanyId}
         />

@@ -57,12 +57,14 @@ export function getReceiptImageUrl(path: string | undefined): string {
 }
 
 /**
- * Call parse-receipt Supabase Edge Function with an image
+ * Call parse-receipt Supabase Edge Function with 1 or multiple images
  */
-export async function parseReceiptWithAI(file: File) {
-  // If Edge function is deployed, call it directly
+export async function parseReceiptWithAI(files: File | File[]) {
+  const fileList = Array.isArray(files) ? files : [files];
   const formData = new FormData();
-  formData.append('file', file);
+  fileList.forEach((file) => {
+    formData.append('files', file);
+  });
 
   const { data, error } = await supabase.functions.invoke('parse-receipt', {
     body: formData,

@@ -31,6 +31,23 @@ interface ServiceAccountKey {
   client_x509_cert_url: string;
 }
 
+interface AttachmentRecord {
+  path?: string;
+  drive_file_id?: string;
+  drive_file_url?: string;
+  name?: string;
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.byteLength; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.byteLength));
+    chunks.push(String.fromCharCode(...slice));
+  }
+  return btoa(chunks.join(""));
+}
+
 // Convert Base64URL string
 function base64UrlEncode(str: string): string {
   const base64 = btoa(str);
@@ -206,29 +223,46 @@ Deno.serve(async (req: Request) => {
     let driveFileUrl = expense.drive_file_url || "";
     let driveUploadError = "";
 
-    // 2. Upload receipt image to Google Drive if attached and no drive_file_id yet
-    if (expense.receipt_image_path && !driveFileId) {
+    // Normalize attachments (supports single receipt_image_path and multi-photo receipt_attachments)
+    const rawAttachments: AttachmentRecord[] = Array.isArray(expense.receipt_attachments) && expense.receipt_attachments.length > 0
+      ? expense.receipt_attachments.map((a: any) => ({ ...a }))
+      : expense.receipt_image_path
+      ? [{
+          path: expense.receipt_image_path,
+          drive_file_id: driveFileId,
+          drive_file_url: driveFileUrl,
+          name: expense.receipt_code,
+        }]
+      : [];
+
+    const pathsToClean: string[] = [];
+
+    // 2. Upload all attached receipt images to Google Drive
+    for (let idx = 0; idx < rawAttachments.length; idx++) {
+      const att = rawAttachments[idx];
+      if (!att.path || att.drive_file_id) {
+        continue;
+      }
+
       try {
-        // Download image from Supabase Storage
         const { data: fileData, error: downloadErr } = await supabase.storage
           .from("receipts")
-          .download(expense.receipt_image_path);
+          .download(att.path);
 
         if (downloadErr) {
-          console.error("Storage download error:", downloadErr);
+          console.error(`Storage download error (${att.path}):`, downloadErr);
           driveUploadError = `Storage download failed: ${downloadErr.message}`;
-        } else if (fileData) {
-          const extension = expense.receipt_image_path.split(".").pop() || "jpg";
-          const targetFileName = `${expense.receipt_code}.${extension}`;
+          continue;
+        }
+
+        if (fileData) {
+          const extension = att.path.split(".").pop() || "jpg";
+          const suffix = rawAttachments.length > 1 ? `_${idx + 1}` : "";
+          const targetFileName = `${expense.receipt_code}${suffix}.${extension}`;
 
           const fileBytes = new Uint8Array(await fileData.arrayBuffer());
-          let binary = "";
-          for (let i = 0; i < fileBytes.byteLength; i++) {
-            binary += String.fromCharCode(fileBytes[i]);
-          }
-          const base64Data = btoa(binary);
+          const base64Data = uint8ArrayToBase64(fileBytes);
 
-          // Upload directly to user's Google Drive folder via authorized Web App
           const uploadPayload = {
             folderId: company.google_drive_folder_id,
             fileName: targetFileName,
@@ -245,16 +279,11 @@ Deno.serve(async (req: Request) => {
           if (appRes.ok) {
             const result = await appRes.json();
             if (result.success && result.url) {
-              driveFileId = result.fileId || "";
-              driveFileUrl = result.url;
-              console.log("Successfully uploaded to Google Drive:", driveFileUrl);
-
-              // Clean up temporary Supabase Storage to preserve 1GB free tier
-              try {
-                await supabase.storage.from("receipts").remove([expense.receipt_image_path]);
-              } catch (cleanErr) {
-                console.warn("Storage cleanup note:", cleanErr);
-              }
+              att.drive_file_id = result.fileId || "";
+              att.drive_file_url = result.url;
+              att.name = targetFileName;
+              pathsToClean.push(att.path);
+              console.log(`Successfully uploaded ${targetFileName} to Google Drive:`, result.url);
             } else {
               driveUploadError = result.error || "Web App upload error";
               console.error("Web App Drive upload failed:", driveUploadError);
@@ -266,10 +295,30 @@ Deno.serve(async (req: Request) => {
           }
         }
       } catch (uploadError: any) {
-        console.error("Error during Drive file upload:", uploadError);
+        console.error(`Error during Drive upload for ${att.path}:`, uploadError);
         driveUploadError = uploadError?.message || String(uploadError);
       }
     }
+
+    // Clean up temporary Supabase Storage files once safely archived to Google Drive
+    if (pathsToClean.length > 0) {
+      try {
+        await supabase.storage.from("receipts").remove(pathsToClean);
+      } catch (cleanErr) {
+        console.warn("Storage cleanup note:", cleanErr);
+      }
+    }
+
+    // Populate primary driveFileId / driveFileUrl from first uploaded attachment
+    const primaryUploaded = rawAttachments.find((a) => a.drive_file_url);
+    if (primaryUploaded) {
+      driveFileId = primaryUploaded.drive_file_id || driveFileId;
+      driveFileUrl = primaryUploaded.drive_file_url || driveFileUrl;
+    }
+
+    const allDriveUrls = rawAttachments
+      .map((a) => a.drive_file_url)
+      .filter((u): u is string => Boolean(u && u.trim()));
 
     // 3. Live Sync to Company's Google Sheet
     if (company.google_sheet_id) {
@@ -355,7 +404,10 @@ Deno.serve(async (req: Request) => {
       const publicStorageUrl = expense.receipt_image_path
         ? `${SUPABASE_URL}/storage/v1/object/public/receipts/${expense.receipt_image_path}`
         : null;
-      const receiptLink = driveFileUrl || publicStorageUrl || "Cash / No Receipt";
+      const receiptLink =
+        allDriveUrls.length > 0
+          ? allDriveUrls.join("\n")
+          : driveFileUrl || publicStorageUrl || "Cash / No Receipt";
       const nowFormatted = new Date().toISOString().replace("T", " ").substring(0, 19);
 
       // Exact 13 columns
@@ -542,6 +594,7 @@ Deno.serve(async (req: Request) => {
       .update({
         drive_file_id: driveFileId,
         drive_file_url: driveFileUrl || fallbackPhotoUrl,
+        receipt_attachments: rawAttachments,
         sync_status: "synced",
         sync_error: null,
         updated_at: new Date().toISOString(),
@@ -557,6 +610,7 @@ Deno.serve(async (req: Request) => {
         success: true,
         receipt_code: expense.receipt_code,
         drive_file_url: driveFileUrl,
+        receipt_attachments: rawAttachments,
         drive_upload_error: driveUploadError || null,
         sync_status: "synced",
       }),

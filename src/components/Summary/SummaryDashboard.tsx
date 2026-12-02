@@ -195,21 +195,33 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
       'Sync Status',
     ];
 
-    const rows = filtered.map((e) => [
-      e.receipt_code,
-      e.expense_date,
-      e.expense_time,
-      e.company?.name || '',
-      e.user?.full_name || '',
-      e.category,
-      e.payment_type,
-      e.paid_from,
-      `"${(e.description || '').replace(/"/g, '""')}"`,
-      `"${(e.payment_id || '').replace(/"/g, '""')}"`,
-      e.amount,
-      e.drive_file_url || 'Cash / No Receipt',
-      e.sync_status,
-    ]);
+    const rows = filtered.map((e) => {
+      const multiUrls = Array.isArray(e.receipt_attachments)
+        ? e.receipt_attachments
+            .map((a) => a.drive_file_url)
+            .filter((u): u is string => Boolean(u))
+        : [];
+      const receiptLinkCell =
+        multiUrls.length > 0
+          ? `"${multiUrls.join(' | ')}"`
+          : e.drive_file_url || 'Cash / No Receipt';
+
+      return [
+        e.receipt_code,
+        e.expense_date,
+        e.expense_time,
+        e.company?.name || '',
+        e.user?.full_name || '',
+        e.category,
+        e.payment_type,
+        e.paid_from,
+        `"${(e.description || '').replace(/"/g, '""')}"`,
+        `"${(e.payment_id || '').replace(/"/g, '""')}"`,
+        e.amount,
+        receiptLinkCell,
+        e.sync_status,
+      ];
+    });
 
     const csvContent =
       'data:text/csv;charset=utf-8,' +

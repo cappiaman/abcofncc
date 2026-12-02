@@ -1,7 +1,8 @@
 // ==============================================================================
 // SUPABASE EDGE FUNCTION: parse-receipt
-// Purpose: Analyzes payment screenshots (Paytm, PhonePe, GPay, Bank, Receipts)
-// using Google Gemini Vision API to extract structured expense details.
+// Purpose: Analyzes 1 or multiple payment/order screenshots (Paytm, PhonePe, GPay,
+// Porter, Uber, Invoices, Receipts) using Google Gemini Vision API to extract
+// structured expense details. Supports combined multi-screenshot same-order logic.
 // ==============================================================================
 
 const corsHeaders = {
@@ -9,6 +10,13 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+interface DetectedImageAmount {
+  image_index: number;
+  role: "payment_app" | "order_bill" | "extra_charge" | "receipt";
+  label: string;
+  amount: number | null;
+}
 
 interface ParseResponse {
   amount: number | null;
@@ -21,7 +29,19 @@ interface ParseResponse {
   suggested_category: string;
   confidence_score: number;
   low_confidence_fields: string[];
+  detected_amounts?: DetectedImageAmount[];
+  amount_selection_reason?: string;
   raw_ai_text?: string;
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.byteLength; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.byteLength));
+    chunks.push(String.fromCharCode(...slice));
+  }
+  return btoa(chunks.join(""));
 }
 
 Deno.serve(async (req: Request) => {
@@ -39,55 +59,93 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    let imageBase64 = "";
-    let mimeType = "image/jpeg";
-
+    const images: Array<{ base64: string; mimeType: string }> = [];
     const contentType = req.headers.get("content-type") || "";
 
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
-      const file = formData.get("file") as File;
-      if (!file) {
+      const rawEntries = [...formData.getAll("files"), ...formData.getAll("file")];
+      const uniqueFiles: File[] = [];
+      for (const entry of rawEntries) {
+        if (entry instanceof File && !uniqueFiles.includes(entry)) {
+          uniqueFiles.push(entry);
+        }
+      }
+
+      if (uniqueFiles.length === 0) {
         return new Response(
           JSON.stringify({ error: "No image file provided in multipart form data." }),
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
-      mimeType = file.type || "image/jpeg";
-      const buffer = await file.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-      let binary = "";
-      for (let i = 0; i < bytes.byteLength; i++) {
-        binary += String.fromCharCode(bytes[i]);
+
+      for (const file of uniqueFiles) {
+        const mimeType = file.type || "image/jpeg";
+        const buffer = await file.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        images.push({
+          base64: uint8ArrayToBase64(bytes),
+          mimeType,
+        });
       }
-      imageBase64 = btoa(binary);
     } else {
       // JSON payload
       const json = await req.json();
-      if (!json.imageBase64) {
+      if (Array.isArray(json.images) && json.images.length > 0) {
+        for (const item of json.images) {
+          if (item?.imageBase64) {
+            images.push({
+              base64: String(item.imageBase64).replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ""),
+              mimeType: item.mimeType || "image/jpeg",
+            });
+          }
+        }
+      } else if (json.imageBase64) {
+        images.push({
+          base64: String(json.imageBase64).replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, ""),
+          mimeType: json.mimeType || "image/jpeg",
+        });
+      }
+
+      if (images.length === 0) {
         return new Response(
           JSON.stringify({ error: "Missing 'imageBase64' or file in request body." }),
           { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
-      imageBase64 = json.imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "");
-      if (json.mimeType) {
-        mimeType = json.mimeType;
-      }
     }
+
+    const isMultiImage = images.length > 1;
+    const multiImageInstructions = isMultiImage
+      ? `
+MULTI-IMAGE SAME-ORDER MODE (${images.length} images provided for ONE single order/expense):
+- The user has uploaded ${images.length} screenshots for the SAME order/expense (for example: a Porter/Uber/booking/bill screenshot showing base fare ₹750 AND a Payment App screenshot like Paytm/GPay/PhonePe showing ₹800 paid because of extra tip, waiting charge, loading/unloading, or toll).
+- Analyze ALL ${images.length} images together carefully!
+- For each image, determine its role:
+  * "payment_app": A Paytm, PhonePe, Google Pay, BHIM, CRED, Amazon Pay, or bank UPI payment completion screen.
+  * "order_bill": A Porter/Uber/Rapido/Zomato/delivery booking screen, vendor bill, or order invoice.
+  * "extra_charge": A smaller supplementary payment or extra tip/parking/loading slip on top of an already-paid order.
+  * "receipt": Any general receipt.
+- CRITICAL FINAL AMOUNT RULE:
+  1. If one screenshot is an Order/Booking/Bill (e.g. Porter ₹750) AND another screenshot is a Payment App UPI transfer (e.g. Paid ₹800), the Payment App screenshot shows the ACTUAL total paid including extra charges/tips/waiting/loading! Set "amount" to the Payment App amount (e.g. 800, NOT 750, and do NOT add 750 + 800).
+  2. Only sum two amounts if they are clearly TWO SEPARATE payments for one order (e.g. Order/App screen explicitly says "Paid Online ₹750" AND a separate small UPI payment screen shows "Paid ₹50" extra tip/loading -> total 800).
+  3. Always prioritize the Payment App screenshot for "payment_type", "payment_id" (UTR/UPI Ref), "expense_date", and "expense_time", while taking order context (service like Porter/Uber, route, item name) from the Order/Booking screenshot!
+  4. In "description", summarize clearly including extra charges if the paid amount differs from the order amount (e.g. "Porter delivery (Order ₹750 + ₹50 extra/waiting/loading)").
+`
+      : "";
 
     const promptText = `
 You are an expert Indian payment receipt, bill & expense OCR extraction engine.
-Your task is to analyze this image (which could be ANY format: Paytm, PhonePe, Google Pay, CRED, BHIM, Bank SMS, Delhi Metro QR ticket, Metro smart card recharge slip, MCD/NDMC/mall parking slip, Fastag receipt, fuel/petrol pump slip, Uber/Ola ride invoice, printed thermal POS cash memo, GST tax invoice, or hand-written vendor receipt).
-
+Your task is to analyze the provided image${isMultiImage ? "s" : ""} (which could be ANY format: Paytm, PhonePe, Google Pay, CRED, BHIM, Bank SMS, Porter/Uber/Ola/Rapido booking screenshot, Delhi Metro QR ticket, Metro smart card recharge slip, MCD/NDMC/mall parking slip, Fastag receipt, fuel/petrol pump slip, printed thermal POS cash memo, GST tax invoice, or hand-written vendor receipt).
+${multiImageInstructions}
 Carefully read ALL text in English, Hindi, and numbers to extract the following structured details:
 
 1. amount (number or null):
-   - The final total amount paid in INR as a clean float (e.g. 150.00, 700.00, 20.00).
+   - The final total actual amount paid in INR as a clean float (e.g. 150.00, 800.00, 20.00).
    - Strip all currency symbols (₹, Rs., INR, /-).
    - For UPI screens: The large highlighted paid amount.
    - For invoices/bills: The Grand Total, Net Payable, "कुल राशि", or "Total".
-   - For parking/metro/bus tickets: The ticket fare or parking fee charged.
+   - For multi-image same-order uploads: Follow the CRITICAL FINAL AMOUNT RULE above (prefer the Payment App screenshot amount when paired with an order/booking screenshot!).
 
 2. expense_date (string "YYYY-MM-DD" or null):
    - The transaction date. Parse formats like "27 Nov 2026", "27/11/2026", "27-11-26", "Today", etc. into strictly YYYY-MM-DD.
@@ -108,16 +166,16 @@ Carefully read ALL text in English, Hindi, and numbers to extract the following 
      * 'Petty Cash' (Use for company petty voucher or internal cash slip)
 
 5. payment_id (string):
-   - UPI Ref ID, UTR number (e.g. 12-digit number like 433123891024), Paytm Order ID, Bank Ref No, Invoice No, Ticket No, or Parking Slip barcode number.
-   - If not found on a cash slip, return an empty string "".
+   - UPI Ref ID, UTR number (e.g. 12-digit number like 433123891024), Paytm Order ID, Bank Ref No, Invoice No, Porter Order ID, Ticket No, or Parking Slip barcode number.
+   - Prefer UPI Ref / UTR when a Payment App screenshot is present. If not found, return "".
 
 6. merchant_or_payee (string):
-   - The recipient name, shop name, vendor, driver, parking authority, or organization paid.
-   - Examples: "MUNNI DEVI", "Delhi Metro Rail Corporation", "MCD Parking Connaught Place", "Indian Oil Corporation", "Sharma Electricals", "Uber India", "Chai Point".
+   - The recipient name, shop name, vendor, driver, service (e.g. "Porter - Driver Name"), parking authority, or organization paid.
 
 7. description (string):
-   - A clear, concise 3-8 word summary of the expense purpose.
+   - A clear, concise 3-12 word summary of the expense purpose.
    - For UPI screens: Prioritize user-entered remarks/messages (e.g. "Add a message", "Remarks", "For: site travel").
+   - For Porter/Delivery + extra payment: Note the service & extra charge (e.g. "Porter delivery (Order ₹750 + ₹50 extra/loading)").
    - For Metro: Station journey (e.g. "Metro ride from Rajiv Chowk to Noida Sector 18" or "Smart card recharge").
    - For Parking: Location (e.g. "Parking slip at Metro Station").
    - For Petrol: "Fuel refill at Indian Oil".
@@ -128,19 +186,26 @@ Carefully read ALL text in English, Hindi, and numbers to extract the following 
      * 'Metro' (Delhi Metro, NMRC, metro tickets, card recharges)
      * 'Food & Tea' (Tea stall, snacks, restaurant, lunch, chai, bakery)
      * 'Rickshaw / Auto / Cab' (Auto fare, e-rickshaw, Uber, Ola, Rapido, cab ride)
-     * 'Travel' (Bus ticket, train, toll plaza, Fastag, long distance travel)
+     * 'Travel' (Bus ticket, train, toll plaza, Fastag, Porter logistics/goods transport, long distance travel)
      * 'Fuel / Vehicle' (Petrol, diesel, CNG, vehicle maintenance, tyre puncture, parking slip)
-     * 'Office & Operations' (Printing, stationery, courier, cleaning, office supplies)
+     * 'Office & Operations' (Printing, stationery, courier, Porter/delivery dispatch, cleaning, office supplies)
      * 'Supplies & Materials' (Hardware, tools, construction, raw material, manufacturing items)
      * 'Client Entertainment' (Client lunch, business dinner, meeting refreshments)
      * 'Petty Cash' (General petty office expense)
      * 'Misc' (Default fallback if unclear)
 
 9. confidence_score (number):
-   - Float between 0.0 and 1.0 indicating OCR certainty. (0.9+ for clear digital screens, 0.7-0.8 for thermal/faded slips).
+   - Float between 0.0 and 1.0 indicating OCR certainty.
 
 10. low_confidence_fields (string[]):
-    - List of any field names that were unreadable, absent, or guessed (e.g. ["payment_id"]).
+    - List of any field names that were unreadable, absent, or guessed.
+
+11. detected_amounts (array):
+    - For each image (1-based image_index), report:
+      { "image_index": number, "role": "payment_app" | "order_bill" | "extra_charge" | "receipt", "label": string (e.g. "Porter Order", "GPay Payment"), "amount": number or null }
+
+12. amount_selection_reason (string):
+    - Short human-friendly note explaining the chosen final amount (e.g., "Used Payment App amount ₹800 instead of Order ₹750 (includes ₹50 extra)" or "Single receipt scan").
 
 Return ONLY valid JSON with this exact structure:
 {
@@ -153,27 +218,33 @@ Return ONLY valid JSON with this exact structure:
   "description": string,
   "suggested_category": string,
   "confidence_score": number,
-  "low_confidence_fields": string[]
+  "low_confidence_fields": string[],
+  "detected_amounts": [
+    { "image_index": number, "role": string, "label": string, "amount": number or null }
+  ],
+  "amount_selection_reason": string
 }
 `;
+
+    // Build parts for Gemini API (prompt + all attached images)
+    const parts: Array<Record<string, unknown>> = [{ text: promptText }];
+    images.forEach((img, idx) => {
+      if (isMultiImage) {
+        parts.push({ text: `--- Screenshot ${idx + 1} of ${images.length} ---` });
+      }
+      parts.push({
+        inline_data: {
+          mime_type: img.mimeType,
+          data: img.base64,
+        },
+      });
+    });
 
     // Call Gemini API (using gemini-flash-lite-latest with fallback to gemini-flash-latest)
     const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${GEMINI_API_KEY}`;
 
     const geminiRequestBody = {
-      contents: [
-        {
-          parts: [
-            { text: promptText },
-            {
-              inline_data: {
-                mime_type: mimeType,
-                data: imageBase64,
-              },
-            },
-          ],
-        },
-      ],
+      contents: [{ parts }],
       generationConfig: {
         temperature: 0.1,
         response_mime_type: "application/json",
@@ -212,7 +283,6 @@ Return ONLY valid JSON with this exact structure:
     try {
       parsedResult = JSON.parse(candidateText);
     } catch {
-      // If model returned markdown wrapping ```json ... ```
       const cleaned = candidateText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
       parsedResult = JSON.parse(cleaned);
     }

@@ -127,6 +127,13 @@ export const PAID_FROM_SOURCES: PaidFromSource[] = [
 
 export type SyncStatus = 'pending' | 'synced' | 'failed';
 
+export interface ReceiptAttachment {
+  path?: string;
+  drive_file_id?: string;
+  drive_file_url?: string;
+  name?: string;
+}
+
 export interface Expense {
   id: string;
   receipt_code: string;
@@ -146,6 +153,7 @@ export interface Expense {
   receipt_image_path?: string;
   drive_file_id?: string;
   drive_file_url?: string;
+  receipt_attachments?: ReceiptAttachment[];
   sync_status: SyncStatus;
   sync_error?: string | null;
   created_at: string;
@@ -153,6 +161,13 @@ export interface Expense {
   company?: Company;
   project?: Project;
   user?: Profile;
+}
+
+export interface DetectedImageAmount {
+  image_index: number;
+  role: 'payment_app' | 'order_bill' | 'extra_charge' | 'receipt';
+  label: string;
+  amount: number | null;
 }
 
 export interface AIParseResult {
@@ -166,6 +181,8 @@ export interface AIParseResult {
   suggested_category: string;
   confidence_score: number;
   low_confidence_fields: string[];
+  detected_amounts?: DetectedImageAmount[];
+  amount_selection_reason?: string;
 }
 
 export interface ExpenseFormData {
