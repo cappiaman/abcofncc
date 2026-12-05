@@ -623,6 +623,8 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
       {/* Main Upload / Review Form */}
       <form
         onSubmit={handleSubmit}
+        toolname="log_company_expense"
+        tooldescription="Submit an expense record with INR amount, category, payment method, and receipt screenshots to Supabase, Google Drive, and Google Sheets."
         className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-6"
       >
         {/* Hidden File Inputs (Gallery supports multiple selection!) */}

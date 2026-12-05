@@ -129,7 +129,12 @@ export const AuthScreen: React.FC = () => {
         )}
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          toolname="authenticate_expensetracker"
+          tooldescription="Sign in or sign up to access the ExpenseTracker multi-company expense ledger."
+        >
           {isSignUp && (
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">
@@ -204,6 +209,28 @@ export const AuthScreen: React.FC = () => {
           <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>New signups require admin approval before accessing data.</span>
         </div>
+
+        {/* Public Info, Legal & Machine-Readable Contact Links */}
+        <footer className="mt-4 pt-3 border-t border-slate-800/50 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-slate-400">
+          <a href="/about" className="hover:text-sky-400 transition-colors">
+            About
+          </a>
+          <a href="/contact" className="hover:text-sky-400 transition-colors">
+            Contact
+          </a>
+          <a href="/terms" className="hover:text-sky-400 transition-colors">
+            Terms
+          </a>
+          <a href="/privacy" className="hover:text-sky-400 transition-colors">
+            Privacy
+          </a>
+          <a
+            href="mailto:admin@abcofncc.in"
+            className="hover:text-sky-400 transition-colors"
+          >
+            admin@abcofncc.in
+          </a>
+        </footer>
       </div>
     </div>
   );

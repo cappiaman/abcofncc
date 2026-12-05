@@ -2,6 +2,10 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
+import { registerWebMCPTools } from './lib/webmcp';
+
+// Register WebMCP tools for in-browser AI agents on page load
+registerWebMCPTools();
 
 // Register Service Worker for Android PWA offline support & native installation
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

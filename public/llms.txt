@@ -1,0 +1,20 @@
+# ExpenseTracker — Ulpala Solution & Savana Force Accounts
+
+> Multi-company daily and personal expense tracking portal operated by Ulpala Solution Pvt Ltd and Savana Force LLP, featuring AI Vision receipt scanning, multi-screenshot same-order capture, full-resolution Google Drive archiving, and real-time Google Sheets synchronization.
+
+ExpenseTracker streamlines company accounting and employee reimbursement across web and Android. Authenticated team members capture UPI confirmations, Porter/delivery bookings, metro/parking slips, and printed vendor bills; AI extracts amounts and metadata, archives uncompressed receipts to Google Drive, and synchronizes chronological ledgers to company Google Sheets.
+
+## Core Pages
+
+- [Home & Web App](https://abcofncc.in/): Primary ExpenseTracker portal, sign-in gateway, and Android PWA launcher.
+- [About Us](https://abcofncc.in/about): Overview of Ulpala Solution Pvt Ltd, Savana Force LLP, supported workflows, and system architecture.
+- [Contact & Support](https://abcofncc.in/contact): Direct email contact (`admin@abcofncc.in`), support channels, and company details.
+- [Terms of Service](https://abcofncc.in/terms): Acceptable use policy, approval controls, and workspace access terms.
+- [Privacy Policy](https://abcofncc.in/privacy): Data handling for receipt images, Supabase storage cleanup, and Google Drive/Sheets integration.
+
+## Agent & Machine-Readable Endpoints
+
+- [Homepage Markdown](https://abcofncc.in/index.md): Clean Markdown representation of the homepage (also served directly on `/` when `Accept: text/markdown` is sent).
+- [MCP Server Card](https://abcofncc.in/.well-known/mcp/server-card.json): SEP-1649 machine-readable MCP server discovery metadata.
+- [Sitemap XML](https://abcofncc.in/sitemap.xml): Canonical list of indexable public pages.
+- [Robots & Content Signals](https://abcofncc.in/robots.txt): Crawler permissions and Content-Signal policy (`search=yes, ai-train=no`).

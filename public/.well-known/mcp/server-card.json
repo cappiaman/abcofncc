@@ -1,0 +1,66 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/mcp-server-card/v1.json",
+  "version": "1.0",
+  "protocolVersion": "2025-11-25",
+  "name": "abcofncc-expensetracker",
+  "description": "Multi-company expense tracking, Gemini Vision receipt OCR, multi-screenshot same-order capture, Google Drive receipt archiving, and live Google Sheets ledger sync for Ulpala Solution Pvt Ltd & Savana Force LLP.",
+  "endpoint": "https://pltksqddqehpxrlvuqzv.supabase.co/functions/v1/parse-receipt",
+  "documentationUrl": "https://abcofncc.in/llms.txt",
+  "serverInfo": {
+    "name": "abcofncc-expensetracker",
+    "title": "ExpenseTracker by Ulpala Solution & Savana Force",
+    "version": "1.0.0",
+    "description": "Multi-company expense tracking and AI receipt OCR gateway."
+  },
+  "transport": {
+    "type": "streamable-http",
+    "endpoint": "https://pltksqddqehpxrlvuqzv.supabase.co/functions/v1/parse-receipt"
+  },
+  "authentication": {
+    "required": true,
+    "type": "bearer"
+  },
+  "capabilities": {
+    "tools": {
+      "listChanged": false
+    },
+    "resources": {
+      "subscribe": false,
+      "listChanged": false
+    }
+  },
+  "tools": [
+    {
+      "name": "parse_receipt",
+      "description": "Analyze 1 or multiple payment/order screenshots (UPI, Paytm, GPay, Porter, Metro, Parking, Invoices) to extract final paid amount, date, time, UTR, merchant, and category.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "imageBase64": {
+            "type": "string",
+            "description": "Base64-encoded image payload"
+          },
+          "mimeType": {
+            "type": "string",
+            "description": "MIME type (e.g., image/jpeg or image/png)"
+          }
+        },
+        "required": ["imageBase64"]
+      }
+    },
+    {
+      "name": "sync_expense",
+      "description": "Upload attached receipt images to the company Google Drive folder and upsert/sort the expense record in the live Google Sheet.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expense_id": {
+            "type": "string",
+            "description": "Supabase UUID of the expense record"
+          }
+        },
+        "required": ["expense_id"]
+      }
+    }
+  ]
+}

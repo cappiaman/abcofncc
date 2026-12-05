@@ -1,65 +1,78 @@
 # ==============================================================================
-# Hostinger & Apache SPA Routing Configuration (.htaccess)
-# Ensures that all client-side routes (e.g. /history, /admin, /summary)
-# redirect cleanly to index.html instead of returning 404 Not Found.
+# Hostinger & Apache Agent-Ready & Routing Configuration (.htaccess)
 # ==============================================================================
+
+Options -MultiViews
+DirectoryIndex index.html
+ErrorDocument 404 /404.html
+
+<IfModule mod_mime.c>
+  AddType application/manifest+json .webmanifest
+  AddType "text/markdown; charset=utf-8" .md
+  AddType "application/json; charset=utf-8" .json
+  AddType "text/plain; charset=utf-8" .txt
+  AddType "application/xml; charset=utf-8" .xml
+</IfModule>
+
+<IfModule mod_headers.c>
+  # Security headers
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set X-XSS-Protection "1; mode=block"
+
+  # RFC 8288 Link headers & Accept negotiation on Homepage
+  <FilesMatch "^(index\.html|index\.md)$">
+    Header set Link "</llms.txt>; rel=\"service-doc\"; type=\"text/plain\", </index.md>; rel=\"alternate\"; type=\"text/markdown\", </.well-known/mcp/server-card.json>; rel=\"describedby\"; type=\"application/json\""
+    Header merge Vary Accept
+  </FilesMatch>
+
+  # Cache rules
+  <FilesMatch "\.(css|webp|jpg)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "(index\.html|index\.md|about\.html|about\.md|contact\.html|contact\.md|terms\.html|terms\.md|privacy\.html|privacy\.md|sw\.js|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+</IfModule>
+
+# Enable Gzip Compression for fast loading
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/plain text/html text/xml text/css text/markdown
+  AddOutputFilterByType DEFLATE application/xml application/xhtml+xml application/rss+xml
+  AddOutputFilterByType DEFLATE application/javascript application/x-javascript application/json
+</IfModule>
+
+# Cache static media assets
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType image/jpg "access plus 1 year"
+  ExpiresByType image/jpeg "access plus 1 year"
+  ExpiresByType image/gif "access plus 1 year"
+  ExpiresByType image/png "access plus 1 year"
+  ExpiresByType image/svg+xml "access plus 1 year"
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType application/javascript "access plus 1 year"
+</IfModule>
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /
 
-  # Security headers
-  <IfModule mod_headers.c>
-    Header set X-Content-Type-Options "nosniff"
-    Header set X-Frame-Options "SAMEORIGIN"
-    Header set X-XSS-Protection "1; mode=block"
-  </IfModule>
+  # 1. Serve Markdown when client requests Accept: text/markdown
+  RewriteCond %{HTTP:Accept} text/markdown [NC]
+  RewriteRule ^$ index.md [T=text/markdown;charset=utf-8,L]
 
-  # Enable Gzip Compression for fast mobile loading
-  <IfModule mod_deflate.c>
-    AddOutputFilterByType DEFLATE text/plain
-    AddOutputFilterByType DEFLATE text/html
-    AddOutputFilterByType DEFLATE text/xml
-    AddOutputFilterByType DEFLATE text/css
-    AddOutputFilterByType DEFLATE application/xml
-    AddOutputFilterByType DEFLATE application/xhtml+xml
-    AddOutputFilterByType DEFLATE application/rss+xml
-    AddOutputFilterByType DEFLATE application/javascript
-    AddOutputFilterByType DEFLATE application/x-javascript
-    AddOutputFilterByType DEFLATE application/json
-  </IfModule>
+  RewriteCond %{HTTP:Accept} text/markdown [NC]
+  RewriteRule ^(about|contact|terms|privacy)/?$ $1.md [T=text/markdown;charset=utf-8,L]
 
-  # Cache static assets
-  <IfModule mod_expires.c>
-    ExpiresActive On
-    ExpiresByType image/jpg "access plus 1 year"
-    ExpiresByType image/jpeg "access plus 1 year"
-    ExpiresByType image/gif "access plus 1 year"
-    ExpiresByType image/png "access plus 1 year"
-    ExpiresByType image/svg+xml "access plus 1 year"
-    ExpiresByType text/css "access plus 1 year"
-    ExpiresByType application/javascript "access plus 1 year"
-  </IfModule>
+  # 2. Clean extensionless URLs for Info/Legal pages
+  RewriteRule ^(about|contact|terms|privacy)/?$ $1.html [L]
 
-  # Immutable caching for hashed Vite build bundles
-  <IfModule mod_headers.c>
-    <FilesMatch "\.(css|webp|jpg)$">
-      Header set Cache-Control "public, max-age=31536000, immutable"
-    </FilesMatch>
-    <FilesMatch "(index\.html|sw\.js|manifest\.webmanifest)$">
-      Header set Cache-Control "no-cache, no-store, must-revalidate"
-    </FilesMatch>
-  </IfModule>
-
-  <IfModule mod_mime.c>
-    AddType application/manifest+json .webmanifest
-  </IfModule>
-
-  # Serve actual file or directory if it exists
+  # 3. Serve actual file or directory if it exists (.well-known, robots.txt, sitemap.xml, llms.txt, assets, etc.)
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
-  # Route everything else to index.html for Single Page Application
-  RewriteRule ^ index.html [L]
+  # 4. Return genuine HTTP 404 for non-existent paths
+  RewriteRule ^ - [R=404,L]
 </IfModule>
