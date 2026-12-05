@@ -15,4 +15,16 @@ declare module 'react' {
     toolname?: string;
     tooldescription?: string;
   }
+  interface InputHTMLAttributes<T> extends HTMLAttributes<T> {
+    toolparamtitle?: string;
+    toolparamdescription?: string;
+  }
+  interface SelectHTMLAttributes<T> extends HTMLAttributes<T> {
+    toolparamtitle?: string;
+    toolparamdescription?: string;
+  }
+  interface TextareaHTMLAttributes<T> extends HTMLAttributes<T> {
+    toolparamtitle?: string;
+    toolparamdescription?: string;
+  }
 }

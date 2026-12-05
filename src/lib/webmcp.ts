@@ -1,5 +1,5 @@
 // ==============================================================================
-// WEBMCP TOOL REGISTRATION (navigator.modelContext)
+// WEBMCP TOOL REGISTRATION (navigator.modelContext & document.modelContext)
 // Exposes structured read & helper tools to in-browser AI agents on page load.
 // ==============================================================================
 
@@ -24,13 +24,28 @@ interface ModelContextAPI {
 let hasRegistered = false;
 
 export function registerWebMCPTools(): void {
-  if (hasRegistered || typeof navigator === 'undefined') {
+  if (hasRegistered || typeof window === 'undefined') {
     return;
   }
 
-  const nav = navigator as Navigator & { modelContext?: ModelContextAPI };
-  const modelContext = nav.modelContext;
-  if (!modelContext || typeof modelContext.registerTool !== 'function') {
+  const navModelContext = (navigator as Navigator & { modelContext?: ModelContextAPI })
+    .modelContext;
+  const docModelContext = (document as Document & { modelContext?: ModelContextAPI })
+    .modelContext;
+
+  const targets: ModelContextAPI[] = [];
+  if (navModelContext && typeof navModelContext.registerTool === 'function') {
+    targets.push(navModelContext);
+  }
+  if (
+    docModelContext &&
+    docModelContext !== navModelContext &&
+    typeof docModelContext.registerTool === 'function'
+  ) {
+    targets.push(docModelContext);
+  }
+
+  if (targets.length === 0) {
     return;
   }
 
@@ -46,21 +61,28 @@ export function registerWebMCPTools(): void {
         properties: {},
       },
       execute: async () => ({
-        name: 'ExpenseTracker',
-        domain: 'https://abcofncc.in',
-        organizations: DEFAULT_COMPANIES.map((c) => ({
-          name: c.name,
-          code: c.code,
-        })),
-        contactEmail: 'admin@abcofncc.in',
-        links: {
-          about: 'https://abcofncc.in/about',
-          contact: 'https://abcofncc.in/contact',
-          terms: 'https://abcofncc.in/terms',
-          privacy: 'https://abcofncc.in/privacy',
-          llmsTxt: 'https://abcofncc.in/llms.txt',
-          mcpServerCard: 'https://abcofncc.in/.well-known/mcp/server-card.json',
-        },
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              name: 'ExpenseTracker',
+              domain: 'https://abcofncc.in',
+              organizations: DEFAULT_COMPANIES.map((c) => ({
+                name: c.name,
+                code: c.code,
+              })),
+              contactEmail: 'admin@abcofncc.in',
+              links: {
+                about: 'https://abcofncc.in/about',
+                contact: 'https://abcofncc.in/contact',
+                terms: 'https://abcofncc.in/terms',
+                privacy: 'https://abcofncc.in/privacy',
+                llmsTxt: 'https://abcofncc.in/llms.txt',
+                mcpServerCard: 'https://abcofncc.in/.well-known/mcp/server-card.json',
+              },
+            }),
+          },
+        ],
       }),
     },
     {
@@ -72,11 +94,18 @@ export function registerWebMCPTools(): void {
         properties: {},
       },
       execute: async () => ({
-        categories: EXPENSE_CATEGORIES,
-        paymentTypes: PAYMENT_METHODS,
-        paidFromSources: PAID_FROM_SOURCES,
-        multiScreenshotRule:
-          'When pairing an order/booking screenshot with a final UPI payment screenshot for the same order, the Payment App amount is prioritized and all screenshots are archived to Google Drive.',
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              categories: EXPENSE_CATEGORIES,
+              paymentTypes: PAYMENT_METHODS,
+              paidFromSources: PAID_FROM_SOURCES,
+              multiScreenshotRule:
+                'When pairing an order/booking screenshot with a final UPI payment screenshot for the same order, the Payment App amount is prioritized and all screenshots are archived to Google Drive.',
+            }),
+          },
+        ],
       }),
     },
     {
@@ -102,20 +131,29 @@ export function registerWebMCPTools(): void {
         const extra = Number(input?.extra_charges || 0);
         const total = Math.round((base + extra) * 100) / 100;
         return {
-          currency: 'INR',
-          base_amount: base,
-          extra_charges: extra,
-          total_amount: total,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                currency: 'INR',
+                base_amount: base,
+                extra_charges: extra,
+                total_amount: total,
+              }),
+            },
+          ],
         };
       },
     },
   ];
 
-  for (const tool of tools) {
-    try {
-      modelContext.registerTool(tool);
-    } catch (err) {
-      console.warn(`WebMCP tool registration note (${tool.name}):`, err);
+  for (const target of targets) {
+    for (const tool of tools) {
+      try {
+        target.registerTool?.(tool);
+      } catch (err) {
+        console.warn(`WebMCP tool registration note (${tool.name}):`, err);
+      }
     }
   }
 }

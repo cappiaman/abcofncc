@@ -6,6 +6,9 @@ import { registerWebMCPTools } from './lib/webmcp';
 
 // Register WebMCP tools for in-browser AI agents on page load
 registerWebMCPTools();
+if (typeof window !== 'undefined') {
+  window.addEventListener('load', registerWebMCPTools);
+}
 
 // Register Service Worker for Android PWA offline support & native installation
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

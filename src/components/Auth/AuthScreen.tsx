@@ -137,15 +137,18 @@ export const AuthScreen: React.FC = () => {
         >
           {isSignUp && (
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              <label htmlFor="auth-full-name" className="block text-xs font-medium text-slate-300 mb-1.5">
                 Full Name
               </label>
               <div className="relative">
                 <User className="absolute left-3.5 top-3 w-4 h-4 text-slate-500" />
                 <input
+                  id="auth-full-name"
+                  name="full_name"
                   type="text"
                   required
                   placeholder="e.g., John Doe"
+                  toolparamdescription="User full display name for team approval"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   className="w-full bg-slate-950/70 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-all"
@@ -155,15 +158,18 @@ export const AuthScreen: React.FC = () => {
           )}
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="auth-email" className="block text-xs font-medium text-slate-300 mb-1.5">
               Email Address
             </label>
             <div className="relative">
               <Mail className="absolute left-3.5 top-3 w-4 h-4 text-slate-500" />
               <input
+                id="auth-email"
+                name="email"
                 type="email"
                 required
                 placeholder="name@company.com"
+                toolparamdescription="Registered company or personal account email address"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full bg-slate-950/70 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-all"
@@ -172,16 +178,19 @@ export const AuthScreen: React.FC = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">
+            <label htmlFor="auth-password" className="block text-xs font-medium text-slate-300 mb-1.5">
               Password
             </label>
             <div className="relative">
               <Lock className="absolute left-3.5 top-3 w-4 h-4 text-slate-500" />
               <input
+                id="auth-password"
+                name="password"
                 type="password"
                 required
                 minLength={6}
                 placeholder="••••••••"
+                toolparamdescription="Account password (minimum 6 characters)"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full bg-slate-950/70 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition-all"
