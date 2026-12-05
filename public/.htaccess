@@ -22,7 +22,7 @@ ErrorDocument 404 /404.html
 
   # RFC 8288 Link headers & Accept negotiation on Homepage
   <FilesMatch "^(index\.html|index\.md)$">
-    Header set Link "</llms.txt>; rel=\"service-doc\"; type=\"text/plain\", </index.md>; rel=\"alternate\"; type=\"text/markdown\", </.well-known/mcp/server-card.json>; rel=\"describedby\"; type=\"application/json\""
+    Header set Link '</llms.txt>; rel="service-doc"; type="text/plain", </index.md>; rel="alternate"; type="text/markdown", </.well-known/mcp/server-card.json>; rel="describedby"; type="application/json"'
     Header merge Vary Accept
   </FilesMatch>
 
