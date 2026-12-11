@@ -186,6 +186,7 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
       'Company',
       'Logged By',
       'Category',
+      'Sub-Category',
       'Type of Payment',
       'Paid From',
       'Description / Reason',
@@ -212,7 +213,8 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
         e.expense_time,
         e.company?.name || '',
         e.user?.full_name || '',
-        e.category,
+        `"${(e.category || '').replace(/"/g, '""')}"`,
+        `"${(e.sub_category || '').replace(/"/g, '""')}"`,
         e.payment_type,
         e.paid_from,
         `"${(e.description || '').replace(/"/g, '""')}"`,
@@ -237,15 +239,15 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-20 md:pb-6">
+    <div className="w-full min-w-0 space-y-6 pb-6">
       {/* Top Filter Bar */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 overflow-hidden">
         {/* Period Selector Tabs */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="grid grid-cols-3 sm:grid-cols-4 p-1 bg-slate-950/70 rounded-xl border border-slate-800/80 text-xs font-medium">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto min-w-0">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-slate-950/70 rounded-xl border border-slate-800/80 text-xs font-medium w-full sm:w-auto">
             <button
               onClick={() => setPeriod('this-month')}
-              className={`py-1.5 px-3 rounded-lg transition-all ${
+              className={`py-1.5 px-2.5 sm:px-3 rounded-lg transition-all truncate ${
                 period === 'this-month' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -253,7 +255,7 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
             </button>
             <button
               onClick={() => setPeriod('last-month')}
-              className={`py-1.5 px-3 rounded-lg transition-all ${
+              className={`py-1.5 px-2.5 sm:px-3 rounded-lg transition-all truncate ${
                 period === 'last-month' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -261,7 +263,7 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
             </button>
             <button
               onClick={() => setPeriod('all')}
-              className={`py-1.5 px-3 rounded-lg transition-all ${
+              className={`py-1.5 px-2.5 sm:px-3 rounded-lg transition-all truncate ${
                 period === 'all' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -269,7 +271,7 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
             </button>
             <button
               onClick={() => setPeriod('custom')}
-              className={`py-1.5 px-3 rounded-lg transition-all col-span-3 sm:col-span-1 ${
+              className={`py-1.5 px-2.5 sm:px-3 rounded-lg transition-all truncate ${
                 period === 'custom' ? 'bg-sky-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -279,19 +281,19 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
 
           {/* Custom Date Pickers */}
           {period === 'custom' && (
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto min-w-0">
               <input
                 type="date"
                 value={customStart}
                 onChange={(e) => setCustomStart(e.target.value)}
-                className="bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white focus:outline-none focus:border-sky-500"
+                className="flex-1 min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white focus:outline-none focus:border-sky-500"
               />
-              <span className="text-slate-500">to</span>
+              <span className="text-slate-500 shrink-0">to</span>
               <input
                 type="date"
                 value={customEnd}
                 onChange={(e) => setCustomEnd(e.target.value)}
-                className="bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white focus:outline-none focus:border-sky-500"
+                className="flex-1 min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-1.5 text-white focus:outline-none focus:border-sky-500"
               />
             </div>
           )}
@@ -385,10 +387,10 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
       {/* Grid: Personal Reimbursements Owed & Company Breakdown */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* User Reimbursement Tracker (CRITICAL for personal account tracking) */}
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Users className="w-5 h-5 text-amber-400" />
+        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg space-y-4 min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Users className="w-5 h-5 text-amber-400 shrink-0" />
               <h3 className="font-bold text-white text-sm">
                 Personal Reimbursements by Team Member
               </h3>
@@ -409,13 +411,13 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
               userReimbursements.map((u, idx) => (
                 <div
                   key={idx}
-                  className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80 flex items-center justify-between gap-3"
+                  className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80 flex items-center justify-between gap-3 min-w-0"
                 >
-                  <div>
-                    <div className="font-semibold text-white text-xs">{u.name}</div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-white text-xs truncate">{u.name}</div>
                     <div className="text-[11px] text-slate-400">{u.count} expenses logged</div>
                   </div>
-                  <div className="text-right">
+                  <div className="text-right shrink-0">
                     <div className="text-sm font-mono font-bold text-amber-400">
                       {formatINR(u.personalTotal)}
                     </div>
@@ -432,10 +434,10 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
         </div>
 
         {/* Company Breakdown */}
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Building2 className="w-5 h-5 text-sky-400" />
+        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg space-y-4 min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Building2 className="w-5 h-5 text-sky-400 shrink-0" />
               <h3 className="font-bold text-white text-sm">Breakdown by Company</h3>
             </div>
             <span className="text-[11px] text-slate-400">Sheets Sync Target</span>
@@ -447,16 +449,16 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
               return (
                 <div
                   key={idx}
-                  className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-2"
+                  className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-2 min-w-0"
                 >
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 text-sky-400 font-mono">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/20 text-sky-400 font-mono shrink-0">
                         {c.code}
                       </span>
-                      <span className="font-semibold text-white">{c.name}</span>
+                      <span className="font-semibold text-white truncate">{c.name}</span>
                     </div>
-                    <div className="font-mono font-bold text-white">
+                    <div className="font-mono font-bold text-white shrink-0">
                       {formatINR(c.total)}{' '}
                       <span className="text-[11px] text-slate-400 font-normal">({pct}%)</span>
                     </div>

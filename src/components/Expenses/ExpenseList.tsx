@@ -9,7 +9,8 @@ import {
   Expense,
   Company,
   Project,
-  EXPENSE_CATEGORIES,
+  ExpenseCategoryConfig,
+  DEFAULT_EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
   PAID_FROM_SOURCES,
   DEFAULT_COMPANIES,
@@ -41,6 +42,7 @@ interface ExpenseListProps {
   expenses: Expense[];
   companies: Company[];
   projects?: Project[];
+  categories?: ExpenseCategoryConfig[];
   onRefresh: () => void;
   selectedCompanyId?: string;
 }
@@ -49,11 +51,20 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   expenses,
   companies,
   projects = [],
+  categories = DEFAULT_EXPENSE_CATEGORIES,
   onRefresh,
   selectedCompanyId,
 }) => {
   const { user, isAdmin } = useAuth();
   const effectiveCompanies = companies && companies.length > 0 ? companies : DEFAULT_COMPANIES;
+  const filterCategoryOptions = Array.from(
+    new Set([
+      ...(categories && categories.length > 0 ? categories : DEFAULT_EXPENSE_CATEGORIES).map(
+        (c) => c.name
+      ),
+      ...expenses.map((e) => e.category).filter(Boolean),
+    ])
+  );
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -109,14 +120,15 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
     const compFilter = filterCompany || selectedCompanyId;
     if (compFilter && exp.company_id !== compFilter) return false;
 
-    // Search term (Receipt Code, Merchant, Description, Payment ID)
+    // Search term (Receipt Code, Merchant, Description, Sub-category, Payment ID)
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
       const codeMatch = exp.receipt_code.toLowerCase().includes(term);
       const merchantMatch = (exp.merchant_or_payee || '').toLowerCase().includes(term);
       const descMatch = exp.description.toLowerCase().includes(term);
+      const subCatMatch = (exp.sub_category || '').toLowerCase().includes(term);
       const paymentIdMatch = (exp.payment_id || '').toLowerCase().includes(term);
-      if (!codeMatch && !merchantMatch && !descMatch && !paymentIdMatch) {
+      if (!codeMatch && !merchantMatch && !descMatch && !subCatMatch && !paymentIdMatch) {
         return false;
       }
     }
@@ -166,9 +178,9 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   );
 
   return (
-    <div className="space-y-4 pb-20 md:pb-6">
+    <div className="w-full min-w-0 space-y-4 pb-6">
       {/* Search and Filters Header */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg space-y-4">
+      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 sm:p-5 shadow-lg space-y-4 overflow-hidden">
         {/* Search Bar */}
         <div className="relative">
           <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
@@ -190,14 +202,14 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
         </div>
 
         {/* Filter Controls Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
           {/* Company */}
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Company</label>
+          <div className="min-w-0">
+            <label className="block text-[11px] text-slate-400 mb-1 truncate">Company</label>
             <select
               value={filterCompany}
               onChange={(e) => setFilterCompany(e.target.value)}
-              className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
+              className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
             >
               <option value="">All Companies</option>
               {companies.map((c) => (
@@ -209,15 +221,15 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
           </div>
 
           {/* Category */}
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Category</label>
+          <div className="min-w-0">
+            <label className="block text-[11px] text-slate-400 mb-1 truncate">Category</label>
             <select
               value={filterCategory}
               onChange={(e) => setFilterCategory(e.target.value)}
-              className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
+              className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
             >
               <option value="">All Categories</option>
-              {EXPENSE_CATEGORIES.map((cat) => (
+              {filterCategoryOptions.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -226,12 +238,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
           </div>
 
           {/* Payment Method */}
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Payment Method</label>
+          <div className="min-w-0">
+            <label className="block text-[11px] text-slate-400 mb-1 truncate">Payment Method</label>
             <select
               value={filterPaymentType}
               onChange={(e) => setFilterPaymentType(e.target.value)}
-              className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
+              className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
             >
               <option value="">All Methods</option>
               {PAYMENT_METHODS.map((m) => (
@@ -243,12 +255,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
           </div>
 
           {/* Paid From */}
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Paid From</label>
+          <div className="min-w-0">
+            <label className="block text-[11px] text-slate-400 mb-1 truncate">Paid From</label>
             <select
               value={filterPaidFrom}
               onChange={(e) => setFilterPaidFrom(e.target.value)}
-              className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
+              className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
             >
               <option value="">All Sources</option>
               {PAID_FROM_SOURCES.map((s) => (
@@ -260,12 +272,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
           </div>
 
           {/* Sync Status */}
-          <div>
-            <label className="block text-[11px] text-slate-400 mb-1">Sync Status</label>
+          <div className="min-w-0">
+            <label className="block text-[11px] text-slate-400 mb-1 truncate">Sync Status</label>
             <select
               value={filterSyncStatus}
               onChange={(e) => setFilterSyncStatus(e.target.value)}
-              className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
+              className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
             >
               <option value="">All Sync States</option>
               <option value="synced">Synced (Live)</option>
@@ -345,44 +357,44 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               return (
                 <div
                   key={exp.id}
-                  className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-md space-y-3"
+                  className="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 sm:p-4 shadow-md space-y-3 overflow-hidden min-w-0"
                 >
                   {/* Top Bar: Code, Date & Amount */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold text-sky-400">
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono text-xs font-bold text-sky-400 break-all">
                           {exp.receipt_code}
                         </span>
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 shrink-0">
                           {exp.company?.code || 'CO'}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                        <Calendar className="w-3 h-3 text-slate-500" />
+                      <div className="text-[11px] text-slate-400 flex items-center gap-1.5 flex-wrap">
+                        <Calendar className="w-3 h-3 text-slate-500 shrink-0" />
                         <span>{formatDate(exp.expense_date)}</span>
                         <span>•</span>
                         <span>{formatTime12(exp.expense_time)}</span>
                       </div>
                     </div>
 
-                    <div className="text-right">
+                    <div className="text-right shrink-0">
                       <div className="text-base font-bold text-emerald-400 font-mono">
                         {formatINR(exp.amount)}
                       </div>
-                      <div className="text-[10px] text-slate-400">
+                      <div className="text-[10px] text-slate-400 truncate max-w-[110px]">
                         by {exp.user?.full_name || 'Member'}
                       </div>
                     </div>
                   </div>
 
                   {/* Description & Payee */}
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs space-y-1">
-                    <div className="font-medium text-white">{exp.description}</div>
+                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs space-y-1 min-w-0">
+                    <div className="font-medium text-white break-words">{exp.description}</div>
                     {exp.merchant_or_payee && (
-                      <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                        <span className="text-slate-500">Payee:</span>
-                        <span>{exp.merchant_or_payee}</span>
+                      <div className="text-[11px] text-slate-400 flex items-start gap-1 min-w-0">
+                        <span className="text-slate-500 shrink-0">Payee:</span>
+                        <span className="break-words min-w-0">{exp.merchant_or_payee}</span>
                       </div>
                     )}
                     {exp.payment_id && (
@@ -397,6 +409,11 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                     <span className="px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/60">
                       {exp.category}
                     </span>
+                    {exp.sub_category && (
+                      <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">
+                        {exp.sub_category}
+                      </span>
+                    )}
                     <span className="px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/60">
                       {exp.payment_type}
                     </span>
@@ -525,9 +542,16 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                           {exp.user?.full_name || 'Member'}
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60">
-                            {exp.category}
-                          </span>
+                          <div className="flex flex-col gap-1 items-start">
+                            <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700/60">
+                              {exp.category}
+                            </span>
+                            {exp.sub_category && (
+                              <span className="px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 text-[10px]">
+                                {exp.sub_category}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap text-slate-400">
                           {exp.payment_type}
@@ -622,6 +646,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
         expense={editingExpense}
         companies={companies}
         projects={projects}
+        categories={categories}
         onClose={() => setEditingExpense(null)}
         onSaved={onRefresh}
       />

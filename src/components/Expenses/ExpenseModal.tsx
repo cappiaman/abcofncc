@@ -1,14 +1,16 @@
 // ==============================================================================
 // EXPENSE EDIT MODAL
-// Allows updating expense fields and re-syncs to Google Sheets & Drive
+// Allows updating expense fields (including Category & Sub-Category) and re-syncs
+// to Google Sheets & Drive
 // ==============================================================================
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Expense,
   Company,
   Project,
-  EXPENSE_CATEGORIES,
+  ExpenseCategoryConfig,
+  DEFAULT_EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
   PAID_FROM_SOURCES,
   CategoryType,
@@ -22,6 +24,7 @@ interface ExpenseModalProps {
   expense: Expense | null;
   companies: Company[];
   projects?: Project[];
+  categories?: ExpenseCategoryConfig[];
   onClose: () => void;
   onSaved: () => void;
 }
@@ -30,27 +33,60 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   expense,
   companies,
   projects = [],
+  categories = DEFAULT_EXPENSE_CATEGORIES,
   onClose,
   onSaved,
 }) => {
-  if (!expense) return null;
-
-  const [companyId, setCompanyId] = useState<string>(expense.company_id);
-  const [projectId, setProjectId] = useState<string>(expense.project_id || '');
-  const [amount, setAmount] = useState<string>(expense.amount.toString());
-  const [expenseDate, setExpenseDate] = useState<string>(expense.expense_date);
-  const [expenseTime, setExpenseTime] = useState<string>(
-    expense.expense_time ? expense.expense_time.substring(0, 5) : '12:00'
-  );
-  const [category, setCategory] = useState<CategoryType>(expense.category);
-  const [paymentType, setPaymentType] = useState<PaymentMethod>(expense.payment_type);
-  const [paidFrom, setPaidFrom] = useState<PaidFromSource>(expense.paid_from);
-  const [merchantOrPayee, setMerchantOrPayee] = useState<string>(expense.merchant_or_payee);
-  const [description, setDescription] = useState<string>(expense.description);
-  const [paymentId, setPaymentId] = useState<string>(expense.payment_id);
+  const [companyId, setCompanyId] = useState<string>('');
+  const [projectId, setProjectId] = useState<string>('');
+  const [amount, setAmount] = useState<string>('');
+  const [expenseDate, setExpenseDate] = useState<string>('');
+  const [expenseTime, setExpenseTime] = useState<string>('12:00');
+  const [category, setCategory] = useState<CategoryType>('Misc');
+  const [subCategory, setSubCategory] = useState<string>('');
+  const [paymentType, setPaymentType] = useState<PaymentMethod>('Cash');
+  const [paidFrom, setPaidFrom] = useState<PaidFromSource>('Personal Account');
+  const [merchantOrPayee, setMerchantOrPayee] = useState<string>('');
+  const [description, setDescription] = useState<string>('');
+  const [paymentId, setPaymentId] = useState<string>('');
 
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!expense) return;
+    setCompanyId(expense.company_id);
+    setProjectId(expense.project_id || '');
+    setAmount(expense.amount.toString());
+    setExpenseDate(expense.expense_date);
+    setExpenseTime(expense.expense_time ? expense.expense_time.substring(0, 5) : '12:00');
+    setCategory(expense.category);
+    setSubCategory(expense.sub_category || '');
+    setPaymentType(expense.payment_type);
+    setPaidFrom(expense.paid_from);
+    setMerchantOrPayee(expense.merchant_or_payee);
+    setDescription(expense.description);
+    setPaymentId(expense.payment_id);
+    setErrorMsg(null);
+  }, [expense]);
+
+  if (!expense) return null;
+
+  const activeCategories = (categories && categories.length > 0 ? categories : DEFAULT_EXPENSE_CATEGORIES)
+    .filter((c) => c.is_active || c.name === category);
+  const categoryNames = Array.from(
+    new Set([
+      ...activeCategories.map((c) => c.name),
+      ...(category ? [category] : []),
+    ])
+  );
+  const selectedCategoryObj = activeCategories.find((c) => c.name === category);
+  const availableSubCategories = Array.from(
+    new Set([
+      ...(selectedCategoryObj?.sub_categories || []),
+      ...(subCategory ? [subCategory] : []),
+    ])
+  );
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,6 +114,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
           expense_time: expenseTime || '12:00:00',
           expense_timestamp: expenseTimestamp,
           category,
+          sub_category: subCategory.trim(),
           payment_type: paymentType,
           paid_from: paidFrom,
           merchant_or_payee: merchantOrPayee.trim(),
@@ -106,22 +143,22 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm">
       <div className="relative w-full max-w-xl bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-slate-800">
-          <div>
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2 p-3.5 sm:p-4 border-b border-slate-800">
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 flex-wrap">
               <span>Edit Expense:</span>
-              <span className="font-mono text-sky-400">{expense.receipt_code}</span>
+              <span className="font-mono text-sky-400 truncate">{expense.receipt_code}</span>
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Updates will automatically sync to the matching Google Sheet row
+            <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5">
+              Updates automatically sync to the matching Google Sheet row
             </p>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -129,17 +166,17 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
 
         {/* Error Alert */}
         {errorMsg && (
-          <div className="mx-4 mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-2">
+          <div className="mx-3 sm:mx-4 mt-3 sm:mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {/* Form Body */}
-        <form onSubmit={handleUpdate} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <form onSubmit={handleUpdate} className="flex-1 overflow-y-auto p-3.5 sm:p-6 space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
             {/* Target Company & Project Selection */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Target Company *
               </label>
@@ -147,7 +184,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 required
                 value={companyId}
                 onChange={(e) => setCompanyId(e.target.value)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
               >
                 {companies.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -157,14 +194,14 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Assigned Project (Optional)
               </label>
               <select
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
               >
                 <option value="">No Project (General Operations)</option>
                 {projects.map((p) => (
@@ -176,7 +213,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             </div>
 
             {/* Amount */}
-            <div>
+            <div className="min-w-0 sm:col-span-2">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Amount (INR ₹) *
               </label>
@@ -189,22 +226,31 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                   required
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  className="w-full bg-slate-950/70 border border-slate-800 rounded-xl pl-7 pr-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-sky-500"
+                  className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl pl-7 pr-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-sky-500"
                 />
               </div>
             </div>
 
             {/* Category */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Category *
               </label>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value as CategoryType)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                onChange={(e) => {
+                  const newCat = e.target.value;
+                  setCategory(newCat);
+                  const matched = activeCategories.find((c) => c.name === newCat);
+                  if (matched && matched.sub_categories.length > 0) {
+                    setSubCategory(matched.sub_categories[0]);
+                  } else {
+                    setSubCategory('');
+                  }
+                }}
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
               >
-                {EXPENSE_CATEGORIES.map((cat) => (
+                {categoryNames.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
@@ -212,8 +258,37 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               </select>
             </div>
 
+            {/* Sub-Category */}
+            <div className="min-w-0">
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Sub-Category
+              </label>
+              {availableSubCategories.length > 0 ? (
+                <select
+                  value={subCategory}
+                  onChange={(e) => setSubCategory(e.target.value)}
+                  className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                >
+                  <option value="">None / General</option>
+                  {availableSubCategories.map((sub) => (
+                    <option key={sub} value={sub}>
+                      {sub}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  placeholder="Optional sub-category"
+                  value={subCategory}
+                  onChange={(e) => setSubCategory(e.target.value)}
+                  className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                />
+              )}
+            </div>
+
             {/* Date */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Date *
               </label>
@@ -222,12 +297,12 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 required
                 value={expenseDate}
                 onChange={(e) => setExpenseDate(e.target.value)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
               />
             </div>
 
             {/* Time */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Time *
               </label>
@@ -236,19 +311,19 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 required
                 value={expenseTime}
                 onChange={(e) => setExpenseTime(e.target.value)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
               />
             </div>
 
             {/* Payment Type */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Payment Type *
               </label>
               <select
                 value={paymentType}
                 onChange={(e) => setPaymentType(e.target.value as PaymentMethod)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
               >
                 {PAYMENT_METHODS.map((m) => (
                   <option key={m} value={m}>
@@ -259,14 +334,14 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             </div>
 
             {/* Paid From */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Paid From *
               </label>
               <select
                 value={paidFrom}
                 onChange={(e) => setPaidFrom(e.target.value as PaidFromSource)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
               >
                 {PAID_FROM_SOURCES.map((s) => (
                   <option key={s} value={s}>
@@ -277,7 +352,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
             </div>
 
             {/* Merchant / Payee */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Merchant / Payee
               </label>
@@ -285,12 +360,12 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 type="text"
                 value={merchantOrPayee}
                 onChange={(e) => setMerchantOrPayee(e.target.value)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
               />
             </div>
 
             {/* Payment ID / UTR */}
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Payment ID / UTR
               </label>
@@ -298,12 +373,12 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 type="text"
                 value={paymentId}
                 onChange={(e) => setPaymentId(e.target.value)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-sky-500"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-sky-500"
               />
             </div>
 
             {/* Description / Reason */}
-            <div className="sm:col-span-2">
+            <div className="min-w-0 sm:col-span-2">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Description / Reason *
               </label>
@@ -312,13 +387,13 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500 resize-none"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500 resize-none"
               />
             </div>
           </div>
 
           {/* Action buttons */}
-          <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-800">
+          <div className="pt-4 flex flex-wrap items-center justify-end gap-2.5 sm:gap-3 border-t border-slate-800">
             <button
               type="button"
               onClick={onClose}
@@ -334,7 +409,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
               {isSaving ? (
                 <>
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  Saving & Re-syncing...
+                  Saving &amp; Re-syncing...
                 </>
               ) : (
                 <>

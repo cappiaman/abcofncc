@@ -72,19 +72,19 @@ export interface Project {
   company?: Company;
 }
 
-export type CategoryType =
-  | 'Metro'
-  | 'Food & Tea'
-  | 'Rickshaw / Auto / Cab'
-  | 'Travel'
-  | 'Petty Cash'
-  | 'Office & Operations'
-  | 'Supplies & Materials'
-  | 'Client Entertainment'
-  | 'Fuel / Vehicle'
-  | 'Misc';
+export type CategoryType = string;
 
-export const EXPENSE_CATEGORIES: CategoryType[] = [
+export interface ExpenseCategoryConfig {
+  id: string;
+  name: string;
+  sub_categories: string[];
+  sort_order: number;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export const EXPENSE_CATEGORIES: string[] = [
   'Metro',
   'Food & Tea',
   'Rickshaw / Auto / Cab',
@@ -95,6 +95,19 @@ export const EXPENSE_CATEGORIES: CategoryType[] = [
   'Client Entertainment',
   'Fuel / Vehicle',
   'Misc',
+];
+
+export const DEFAULT_EXPENSE_CATEGORIES: ExpenseCategoryConfig[] = [
+  { id: 'cat-1', name: 'Metro', sub_categories: ['Ticket / QR', 'Smart Card Recharge'], sort_order: 1, is_active: true },
+  { id: 'cat-2', name: 'Food & Tea', sub_categories: ['Chai & Snacks', 'Lunch / Meal', 'Dinner', 'Water / Beverages'], sort_order: 2, is_active: true },
+  { id: 'cat-3', name: 'Rickshaw / Auto / Cab', sub_categories: ['Auto / E-Rickshaw', 'Uber / Ola / Rapido', 'Waiting Charge'], sort_order: 3, is_active: true },
+  { id: 'cat-4', name: 'Travel', sub_categories: ['Porter / Logistics', 'Tip / Loading / Waiting', 'Bus / Train', 'Toll / Fastag'], sort_order: 4, is_active: true },
+  { id: 'cat-5', name: 'Fuel / Vehicle', sub_categories: ['Petrol', 'Diesel', 'CNG', 'Parking Slip', 'Maintenance / Repair'], sort_order: 5, is_active: true },
+  { id: 'cat-6', name: 'Office & Operations', sub_categories: ['Printing & Stationery', 'Courier / Dispatch', 'Cleaning', 'Internet / Utility'], sort_order: 6, is_active: true },
+  { id: 'cat-7', name: 'Supplies & Materials', sub_categories: ['Hardware / Tools', 'Raw Materials', 'Packaging', 'Site Supplies'], sort_order: 7, is_active: true },
+  { id: 'cat-8', name: 'Client Entertainment', sub_categories: ['Client Meal', 'Meeting Refreshments', 'Gifts'], sort_order: 8, is_active: true },
+  { id: 'cat-9', name: 'Petty Cash', sub_categories: ['Office Petty', 'Staff Advance', 'Misc Cash'], sort_order: 9, is_active: true },
+  { id: 'cat-10', name: 'Misc', sub_categories: ['General', 'Other Charge'], sort_order: 10, is_active: true },
 ];
 
 export type PaymentMethod =
@@ -144,6 +157,7 @@ export interface Expense {
   expense_time: string; // HH:MM:SS or HH:MM
   expense_timestamp: string;
   category: CategoryType;
+  sub_category?: string;
   payment_type: PaymentMethod;
   paid_from: PaidFromSource;
   merchant_or_payee: string;
@@ -179,6 +193,7 @@ export interface AIParseResult {
   merchant_or_payee: string;
   description: string;
   suggested_category: string;
+  suggested_sub_category?: string;
   confidence_score: number;
   low_confidence_fields: string[];
   detected_amounts?: DetectedImageAmount[];
@@ -191,6 +206,7 @@ export interface ExpenseFormData {
   expense_date: string;
   expense_time: string;
   category: CategoryType;
+  sub_category?: string;
   payment_type: PaymentMethod;
   paid_from: PaidFromSource;
   merchant_or_payee: string;

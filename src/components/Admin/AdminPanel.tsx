@@ -1,8 +1,9 @@
 // ==============================================================================
 // ADMIN DASHBOARD
 // 1. User Approval & Role Management (Pending, Approved, Rejected, Deactivated)
-// 2. Dynamic Company Management (Code, Sheet ID, Tab, Drive Folder ID)
-// 3. Historical CSV Bulk Import Utility (With automatic receipt code & live Sheets sync)
+// 2. Category & Sub-Category Editor (Master Options + Quick-Edit Expenses)
+// 3. Dynamic Company Management (Code, Sheet ID, Tab, Drive Folder ID)
+// 4. Historical CSV Bulk Import Utility
 // ==============================================================================
 
 import React, { useState, useEffect } from 'react';
@@ -10,17 +11,18 @@ import { useAuth } from '../../context/AuthContext';
 import {
   Profile,
   Company,
+  Expense,
+  ExpenseCategoryConfig,
+  DEFAULT_EXPENSE_CATEGORIES,
   CategoryType,
   PaymentMethod,
   PaidFromSource,
-  EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
   PAID_FROM_SOURCES,
 } from '../../types';
 import { supabase, getNextReceiptCode, triggerExpenseSync } from '../../lib/supabase';
-import { formatDate } from '../../lib/utils';
+import { formatDate, formatINR } from '../../lib/utils';
 import {
-  ShieldCheck,
   Users,
   Building2,
   FileSpreadsheet,
@@ -36,27 +38,60 @@ import {
   FolderSync,
   Save,
   Check,
+  Tags,
+  X,
+  Search,
 } from 'lucide-react';
 
 interface AdminPanelProps {
   companies: Company[];
+  categories?: ExpenseCategoryConfig[];
+  expenses?: Expense[];
   onCompaniesChanged: () => void;
+  onCategoriesChanged?: () => void;
   onExpensesChanged: () => void;
 }
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   companies,
+  categories = DEFAULT_EXPENSE_CATEGORIES,
+  expenses = [],
   onCompaniesChanged,
+  onCategoriesChanged,
   onExpensesChanged,
 }) => {
   const { user } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<'users' | 'companies' | 'csv'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'categories' | 'companies' | 'csv'>('users');
 
   // Users State
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
   const [userActionMsg, setUserActionMsg] = useState<string | null>(null);
+
+  // Category & Sub-Category Editor State
+  const effectiveCategories =
+    categories && categories.length > 0 ? categories : DEFAULT_EXPENSE_CATEGORIES;
+  const [editingCategory, setEditingCategory] = useState<{
+    id?: string;
+    originalName?: string;
+    name: string;
+    sub_categories: string[];
+    sort_order: number;
+    is_active: boolean;
+    updateExistingExpenses: boolean;
+  } | null>(null);
+  const [newSubCategoryInput, setNewSubCategoryInput] = useState('');
+  const [isSavingCategory, setIsSavingCategory] = useState(false);
+  const [categoryMsg, setCategoryMsg] = useState<string | null>(null);
+
+  // Quick-Edit Expense Category / Sub-Category State
+  const [expenseSearch, setExpenseSearch] = useState('');
+  const [quickEdits, setQuickEdits] = useState<
+    Record<string, { category: string; sub_category: string }>
+  >({});
+  const [savingExpenseId, setSavingExpenseId] = useState<string | null>(null);
+  const [quickEditMsg, setQuickEditMsg] = useState<string | null>(null);
 
   // Company Form State
   const [editingCompany, setEditingCompany] = useState<Partial<Company> | null>(null);
@@ -67,7 +102,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvRows, setCsvRows] = useState<any[]>([]);
   const [isImporting, setIsImporting] = useState(false);
-  const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
+  const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(
+    null
+  );
   const [importStatusMsg, setImportStatusMsg] = useState<string | null>(null);
 
   // Load profiles
@@ -117,6 +154,203 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  // Category Handlers
+  const handleAddSubCategoryTag = () => {
+    if (!editingCategory) return;
+    const trimmed = newSubCategoryInput.trim();
+    if (!trimmed) return;
+    if (
+      editingCategory.sub_categories.some(
+        (s) => s.toLowerCase() === trimmed.toLowerCase()
+      )
+    ) {
+      setNewSubCategoryInput('');
+      return;
+    }
+    setEditingCategory({
+      ...editingCategory,
+      sub_categories: [...editingCategory.sub_categories, trimmed],
+    });
+    setNewSubCategoryInput('');
+  };
+
+  const handleRenameSubCategoryTag = (index: number, newValue: string) => {
+    if (!editingCategory) return;
+    const updated = [...editingCategory.sub_categories];
+    updated[index] = newValue;
+    setEditingCategory({ ...editingCategory, sub_categories: updated });
+  };
+
+  const handleRemoveSubCategoryTag = (index: number) => {
+    if (!editingCategory) return;
+    setEditingCategory({
+      ...editingCategory,
+      sub_categories: editingCategory.sub_categories.filter((_, idx) => idx !== index),
+    });
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCategory) return;
+
+    const cleanName = editingCategory.name.trim();
+    if (!cleanName) {
+      setCategoryMsg('Error: Category Name is required.');
+      return;
+    }
+
+    const cleanSubs = Array.from(
+      new Set(
+        editingCategory.sub_categories.map((s) => s.trim()).filter((s) => s.length > 0)
+      )
+    );
+
+    setIsSavingCategory(true);
+    setCategoryMsg(null);
+
+    try {
+      const payload = {
+        name: cleanName,
+        sub_categories: cleanSubs,
+        sort_order: Number(editingCategory.sort_order) || 0,
+        is_active: editingCategory.is_active,
+      };
+
+      const isRealUuid =
+        editingCategory.id && !editingCategory.id.startsWith('cat-');
+
+      if (isRealUuid) {
+        const { error } = await supabase
+          .from('expense_categories')
+          .update(payload)
+          .eq('id', editingCategory.id);
+        if (error) throw error;
+
+        // Cascade rename to existing expenses if category name changed
+        if (
+          editingCategory.updateExistingExpenses &&
+          editingCategory.originalName &&
+          editingCategory.originalName !== cleanName
+        ) {
+          const { error: cascadeErr } = await supabase
+            .from('expenses')
+            .update({ category: cleanName })
+            .eq('category', editingCategory.originalName);
+          if (cascadeErr) {
+            console.warn('Category cascade update note:', cascadeErr);
+          } else {
+            onExpensesChanged();
+          }
+        }
+
+        setCategoryMsg(`Category "${cleanName}" updated successfully.`);
+      } else {
+        const { error } = await supabase.from('expense_categories').insert(payload);
+        if (error) throw error;
+        setCategoryMsg(`Category "${cleanName}" created successfully.`);
+      }
+
+      setEditingCategory(null);
+      setNewSubCategoryInput('');
+      onCategoriesChanged?.();
+    } catch (err: any) {
+      setCategoryMsg(`Error saving category: ${err.message}`);
+    } finally {
+      setIsSavingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async (cat: ExpenseCategoryConfig) => {
+    if (cat.id.startsWith('cat-')) {
+      setCategoryMsg('Refresh categories from database before deleting.');
+      return;
+    }
+    const ok = window.confirm(
+      `Delete category "${cat.name}"? Existing expenses keeping this name will remain untouched.`
+    );
+    if (!ok) return;
+
+    try {
+      const { error } = await supabase
+        .from('expense_categories')
+        .delete()
+        .eq('id', cat.id);
+      if (error) throw error;
+      setCategoryMsg(`Category "${cat.name}" deleted.`);
+      onCategoriesChanged?.();
+    } catch (err: any) {
+      setCategoryMsg(`Error deleting category: ${err.message}`);
+    }
+  };
+
+  // Quick-Edit Expense Category & Sub-Category inline
+  const handleQuickEditChange = (
+    expense: Expense,
+    field: 'category' | 'sub_category',
+    value: string
+  ) => {
+    setQuickEdits((prev) => {
+      const current = prev[expense.id] || {
+        category: expense.category,
+        sub_category: expense.sub_category || '',
+      };
+      if (field === 'category') {
+        const matched = effectiveCategories.find((c) => c.name === value);
+        return {
+          ...prev,
+          [expense.id]: {
+            category: value,
+            sub_category: matched?.sub_categories?.[0] || '',
+          },
+        };
+      }
+      return {
+        ...prev,
+        [expense.id]: {
+          ...current,
+          sub_category: value,
+        },
+      };
+    });
+  };
+
+  const handleSaveExpenseCategory = async (expense: Expense) => {
+    const edited = quickEdits[expense.id];
+    if (!edited) return;
+
+    setSavingExpenseId(expense.id);
+    setQuickEditMsg(null);
+
+    try {
+      const { error } = await supabase
+        .from('expenses')
+        .update({
+          category: edited.category,
+          sub_category: edited.sub_category.trim(),
+          sync_status: 'pending',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', expense.id);
+
+      if (error) throw error;
+
+      triggerExpenseSync(expense.id);
+      setQuickEditMsg(
+        `Updated ${expense.receipt_code} to ${edited.category}${edited.sub_category ? ` (${edited.sub_category})` : ''} & synced to Sheets.`
+      );
+      setQuickEdits((prev) => {
+        const copy = { ...prev };
+        delete copy[expense.id];
+        return copy;
+      });
+      onExpensesChanged();
+    } catch (err: any) {
+      setQuickEditMsg(`Error updating ${expense.receipt_code}: ${err.message}`);
+    } finally {
+      setSavingExpenseId(null);
+    }
+  };
+
   // Save / Update Company
   const handleSaveCompany = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,7 +375,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       };
 
       if (editingCompany.id) {
-        // Update existing
         const { error } = await supabase
           .from('companies')
           .update(payload)
@@ -149,7 +382,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         if (error) throw error;
         setCompanyMsg('Company updated successfully.');
       } else {
-        // Insert new
         const { error } = await supabase.from('companies').insert(payload);
         if (error) throw error;
         setCompanyMsg('New company added successfully.');
@@ -224,9 +456,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         return;
       }
 
-      // Parse headers
       const dataRows = lines.slice(1).map((line) => {
-        // Simple regex-safe split for CSV
         const cols = line.split(',').map((c) => c.replace(/^"|"$/g, '').trim());
         return {
           companyCode: cols[0] || 'CO1',
@@ -258,23 +488,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     let successCount = 0;
     let failCount = 0;
+    const validCatNames = effectiveCategories.map((c) => c.name);
 
     for (let i = 0; i < csvRows.length; i++) {
       const row = csvRows[i];
       setImportProgress({ current: i + 1, total: csvRows.length });
 
       try {
-        // Find company by code
-        const comp = companies.find(
-          (c) => c.code.toUpperCase() === row.companyCode.toUpperCase()
-        ) || companies[0];
+        const comp =
+          companies.find((c) => c.code.toUpperCase() === row.companyCode.toUpperCase()) ||
+          companies[0];
 
         if (!comp) {
           failCount++;
           continue;
         }
 
-        // Generate receipt code
         const receiptCode = await getNextReceiptCode(comp.code, row.date);
         const timestamp = `${row.date}T${row.time || '12:00'}:00Z`;
 
@@ -287,7 +516,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             expense_date: row.date,
             expense_time: row.time ? `${row.time}:00` : '12:00:00',
             expense_timestamp: timestamp,
-            category: EXPENSE_CATEGORIES.includes(row.category) ? row.category : 'Misc',
+            category: validCatNames.includes(row.category) ? row.category : 'Misc',
             payment_type: PAYMENT_METHODS.includes(row.paymentType) ? row.paymentType : 'Cash',
             paid_from: PAID_FROM_SOURCES.includes(row.paidFrom) ? row.paidFrom : 'Personal Cash',
             merchant_or_payee: row.merchant || row.description,
@@ -303,7 +532,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           failCount++;
         } else {
           successCount++;
-          // Trigger live sync in background
           triggerExpenseSync(newExp.id);
         }
       } catch (err) {
@@ -321,42 +549,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     onExpensesChanged();
   };
 
+  const filteredExpensesForQuickEdit = expenses
+    .filter((exp) => {
+      if (!expenseSearch.trim()) return true;
+      const q = expenseSearch.toLowerCase();
+      return (
+        exp.receipt_code.toLowerCase().includes(q) ||
+        exp.description.toLowerCase().includes(q) ||
+        (exp.merchant_or_payee || '').toLowerCase().includes(q) ||
+        exp.category.toLowerCase().includes(q) ||
+        (exp.sub_category || '').toLowerCase().includes(q)
+      );
+    })
+    .slice(0, 20);
+
   return (
-    <div className="space-y-6 pb-20 md:pb-6">
-      {/* Sub Navigation */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 grid grid-cols-3 gap-1 shadow-lg">
+    <div className="w-full min-w-0 space-y-6 pb-6">
+      {/* Sub Navigation (2x2 on mobile, 4-col on desktop) */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5 shadow-lg">
         <button
           onClick={() => setActiveTab('users')}
-          className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
+          className={`min-w-0 py-2 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
             activeTab === 'users'
               ? 'bg-sky-600 text-white shadow-md'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Users className="w-4 h-4" />
-          <span>User Approvals</span>
+          <Users className="w-4 h-4 shrink-0" />
+          <span className="truncate">Users</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('categories')}
+          className={`min-w-0 py-2 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
+            activeTab === 'categories'
+              ? 'bg-sky-600 text-white shadow-md'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Tags className="w-4 h-4 shrink-0" />
+          <span className="truncate">Categories</span>
         </button>
         <button
           onClick={() => setActiveTab('companies')}
-          className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
+          className={`min-w-0 py-2 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
             activeTab === 'companies'
               ? 'bg-sky-600 text-white shadow-md'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Building2 className="w-4 h-4" />
-          <span>Companies & Sheets</span>
+          <Building2 className="w-4 h-4 shrink-0" />
+          <span className="truncate">Companies</span>
         </button>
         <button
           onClick={() => setActiveTab('csv')}
-          className={`py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
+          className={`min-w-0 py-2 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
             activeTab === 'csv'
               ? 'bg-sky-600 text-white shadow-md'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>Historical CSV Import</span>
+          <FileSpreadsheet className="w-4 h-4 shrink-0" />
+          <span className="truncate">CSV Import</span>
         </button>
       </div>
 
@@ -364,20 +617,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           TAB 1: USER APPROVAL MANAGEMENT
          ========================================================================= */}
       {activeTab === 'users' && (
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <h3 className="font-bold text-white text-base flex items-center gap-2">
-                <Users className="w-5 h-5 text-sky-400" />
-                Team Members & Approvals
+                <Users className="w-5 h-5 text-sky-400 shrink-0" />
+                <span>Team Members &amp; Approvals</span>
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Approve new signups so team members can view & log expenses.
+                Approve new signups so team members can view &amp; log expenses.
               </p>
             </div>
             <button
               onClick={loadProfiles}
-              className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium flex items-center gap-1.5"
+              className="py-1.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium flex items-center gap-1.5 shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoadingUsers ? 'animate-spin' : ''}`} />
               Refresh
@@ -392,18 +645,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
           {/* Pending Approvals Spotlight Section */}
           {profiles.filter((p) => p.status === 'pending').length > 0 && (
-            <div className="p-4 sm:p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3 shadow-lg">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <span className="relative flex h-3 w-3">
+            <div className="p-3.5 sm:p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3 shadow-lg">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="relative flex h-3 w-3 shrink-0">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
                     <span className="relative inline-flex rounded-full h-3 w-3 bg-amber-500"></span>
                   </span>
                   <h4 className="font-bold text-white text-sm">
-                    {profiles.filter((p) => p.status === 'pending').length} User{profiles.filter((p) => p.status === 'pending').length > 1 ? 's' : ''} Awaiting Approval
+                    {profiles.filter((p) => p.status === 'pending').length} User
+                    {profiles.filter((p) => p.status === 'pending').length > 1 ? 's' : ''} Awaiting Approval
                   </h4>
                 </div>
-                <span className="text-[11px] font-semibold text-amber-300 bg-amber-500/20 px-2.5 py-0.5 rounded-full border border-amber-500/30">
+                <span className="text-[11px] font-semibold text-amber-300 bg-amber-500/20 px-2.5 py-0.5 rounded-full border border-amber-500/30 shrink-0">
                   Action Required
                 </span>
               </div>
@@ -414,9 +668,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   .map((u) => (
                     <div
                       key={u.id}
-                      className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between gap-3 shadow-md"
+                      className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-md min-w-0"
                     >
-                      <div className="truncate">
+                      <div className="min-w-0 flex-1">
                         <div className="font-semibold text-white text-xs truncate">
                           {u.full_name}
                         </div>
@@ -450,8 +704,103 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
 
-          {/* User Table */}
-          <div className="overflow-x-auto">
+          {/* Mobile User Cards */}
+          <div className="space-y-3 md:hidden">
+            {profiles.map((p) => {
+              const isCurrentUser = p.id === user?.id;
+              return (
+                <div
+                  key={p.id}
+                  className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2.5 min-w-0"
+                >
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-white text-xs truncate">
+                        {p.full_name}{' '}
+                        {isCurrentUser && <span className="text-sky-400 font-normal">(You)</span>}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-400 truncate">{p.email}</div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase shrink-0 ${
+                        p.role === 'admin'
+                          ? 'bg-sky-500/10 text-sky-400 border border-sky-500/20'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {p.role}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-2 border-t border-slate-800/80">
+                    <div>
+                      {p.status === 'approved' ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Approved
+                        </span>
+                      ) : p.status === 'pending' ? (
+                        <span className="inline-flex items-center gap-1 text-amber-400 font-medium">
+                          <AlertCircle className="w-3.5 h-3.5" /> Pending
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-rose-400 font-medium">
+                          <XCircle className="w-3.5 h-3.5" /> {p.status}
+                        </span>
+                      )}
+                    </div>
+
+                    {!isCurrentUser && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {p.status === 'pending' && (
+                          <>
+                            <button
+                              onClick={() => handleUpdateUserStatus(p.id, 'approved', 'member')}
+                              className="py-1 px-2.5 rounded-lg bg-emerald-600 text-white font-medium text-[11px]"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              onClick={() => handleUpdateUserStatus(p.id, 'rejected')}
+                              className="py-1 px-2.5 rounded-lg bg-rose-500/20 text-rose-300 font-medium text-[11px]"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {p.status === 'approved' && p.role !== 'admin' && (
+                          <button
+                            onClick={() => handleUpdateUserStatus(p.id, 'approved', 'admin')}
+                            className="py-1 px-2 rounded-lg bg-slate-800 text-sky-400 text-[11px]"
+                          >
+                            Make Admin
+                          </button>
+                        )}
+                        {p.status === 'approved' && (
+                          <button
+                            onClick={() => handleUpdateUserStatus(p.id, 'deactivated')}
+                            className="py-1 px-2 rounded-lg bg-slate-800 text-rose-400 text-[11px]"
+                          >
+                            Deactivate
+                          </button>
+                        )}
+                        {p.status !== 'approved' && p.status !== 'pending' && (
+                          <button
+                            onClick={() => handleUpdateUserStatus(p.id, 'approved')}
+                            className="py-1 px-2 rounded-lg bg-slate-800 text-emerald-400 text-[11px]"
+                          >
+                            Re-activate
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop User Table */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-slate-800 text-slate-400 font-semibold bg-slate-950/50">
@@ -567,16 +916,436 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* =========================================================================
-          TAB 2: DYNAMIC COMPANY MANAGEMENT
+          TAB 2: EXPENSE CATEGORY & SUB-CATEGORY EDITOR
+         ========================================================================= */}
+      {activeTab === 'categories' && (
+        <div className="space-y-6">
+          {/* Header Bar */}
+          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="font-bold text-white text-base flex items-center gap-2">
+                <Tags className="w-5 h-5 text-sky-400 shrink-0" />
+                <span>Expense Categories &amp; Sub-Categories</span>
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Customize category lists, edit sub-categories, or re-categorize logged expenses directly.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setCategoryMsg(null);
+                setNewSubCategoryInput('');
+                setEditingCategory({
+                  name: '',
+                  sub_categories: [],
+                  sort_order: effectiveCategories.length + 1,
+                  is_active: true,
+                  updateExistingExpenses: true,
+                });
+              }}
+              className="py-2 px-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-sky-600/20 transition-all shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Add Category
+            </button>
+          </div>
+
+          {categoryMsg && (
+            <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-300 text-xs">
+              {categoryMsg}
+            </div>
+          )}
+
+          {/* Create / Edit Category Form */}
+          {editingCategory && (
+            <form
+              onSubmit={handleSaveCategory}
+              className="bg-slate-900/90 border border-sky-500/30 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-semibold text-white text-sm">
+                  {editingCategory.id ? `Edit Category: ${editingCategory.originalName}` : 'Add New Category'}
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setEditingCategory(null)}
+                  className="p-1 text-slate-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-xs">
+                <div className="sm:col-span-2 min-w-0">
+                  <label className="block text-slate-300 font-medium mb-1">Category Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Logistics & Porter"
+                    value={editingCategory.name}
+                    onChange={(e) =>
+                      setEditingCategory({ ...editingCategory, name: e.target.value })
+                    }
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <label className="block text-slate-300 font-medium mb-1">Display Order</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingCategory.sort_order}
+                    onChange={(e) =>
+                      setEditingCategory({
+                        ...editingCategory,
+                        sort_order: parseInt(e.target.value, 10) || 0,
+                      })
+                    }
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              </div>
+
+              {/* Sub-Categories Editor */}
+              <div className="space-y-2.5 text-xs">
+                <label className="block text-slate-300 font-medium">
+                  Sub-Categories (Edit existing or add new)
+                </label>
+
+                {editingCategory.sub_categories.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {editingCategory.sub_categories.map((sub, idx) => (
+                      <div key={idx} className="flex items-center gap-1.5 min-w-0">
+                        <input
+                          type="text"
+                          value={sub}
+                          onChange={(e) => handleRenameSubCategoryTag(idx, e.target.value)}
+                          className="flex-1 min-w-0 bg-slate-950/70 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-cyan-200 focus:outline-none focus:border-sky-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSubCategoryTag(idx)}
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 shrink-0"
+                          title="Remove sub-category"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 min-w-0">
+                  <input
+                    type="text"
+                    placeholder="Add sub-category (e.g. Loading Charge, Waiting, Toll)..."
+                    value={newSubCategoryInput}
+                    onChange={(e) => setNewSubCategoryInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddSubCategoryTag();
+                      }
+                    }}
+                    className="flex-1 min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddSubCategoryTag}
+                    className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400 font-semibold flex items-center gap-1 shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800 text-xs">
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editingCategory.is_active}
+                      onChange={(e) =>
+                        setEditingCategory({ ...editingCategory, is_active: e.target.checked })
+                      }
+                      className="w-4 h-4 rounded text-sky-600 focus:ring-0"
+                    />
+                    Active Category
+                  </label>
+
+                  {editingCategory.id && (
+                    <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editingCategory.updateExistingExpenses}
+                        onChange={(e) =>
+                          setEditingCategory({
+                            ...editingCategory,
+                            updateExistingExpenses: e.target.checked,
+                          })
+                        }
+                        className="w-4 h-4 rounded text-sky-600 focus:ring-0"
+                      />
+                      Update existing expenses if renamed
+                    </label>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setEditingCategory(null)}
+                    className="py-2 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingCategory}
+                    className="py-2 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold flex items-center gap-1.5 shadow-md"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {isSavingCategory ? 'Saving...' : 'Save Category'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {/* Master Categories Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {effectiveCategories.map((cat) => (
+              <div
+                key={cat.id}
+                className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-lg space-y-3 min-w-0"
+              >
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="font-bold text-white text-sm truncate">{cat.name}</h4>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          cat.is_active
+                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                            : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {cat.is_active ? 'Active' : 'Hidden'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Order #{cat.sort_order} • {cat.sub_categories.length} sub-categories
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      onClick={() => {
+                        setCategoryMsg(null);
+                        setNewSubCategoryInput('');
+                        setEditingCategory({
+                          id: cat.id,
+                          originalName: cat.name,
+                          name: cat.name,
+                          sub_categories: [...cat.sub_categories],
+                          sort_order: cat.sort_order,
+                          is_active: cat.is_active,
+                          updateExistingExpenses: true,
+                        });
+                      }}
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
+                      title="Edit Category & Sub-Categories"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    {!cat.id.startsWith('cat-') && (
+                      <button
+                        onClick={() => handleDeleteCategory(cat)}
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400"
+                        title="Delete Category"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {cat.sub_categories.length > 0 ? (
+                    cat.sub_categories.map((sub, i) => (
+                      <span
+                        key={i}
+                        className="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/25 text-cyan-300 text-[11px]"
+                      >
+                        {sub}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-[11px] text-slate-500 italic">
+                      No sub-categories configured — click Edit to add
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Quick-Edit Category & Sub-Category of Logged Expenses */}
+          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h4 className="font-bold text-white text-sm">
+                  Re-Categorize Logged Expenses (Instant Sheet Sync)
+                </h4>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Quickly edit the Category and Sub-Category of any saved expense right here.
+                </p>
+              </div>
+              <div className="relative w-full sm:w-64 min-w-0">
+                <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-slate-500" />
+                <input
+                  type="text"
+                  placeholder="Filter by code, description..."
+                  value={expenseSearch}
+                  onChange={(e) => setExpenseSearch(e.target.value)}
+                  className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            {quickEditMsg && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs">
+                {quickEditMsg}
+              </div>
+            )}
+
+            {filteredExpensesForQuickEdit.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">No matching expenses found.</p>
+            ) : (
+              <div className="space-y-3">
+                {filteredExpensesForQuickEdit.map((exp) => {
+                  const currentVal = quickEdits[exp.id] || {
+                    category: exp.category,
+                    sub_category: exp.sub_category || '',
+                  };
+                  const catObj = effectiveCategories.find(
+                    (c) => c.name === currentVal.category
+                  );
+                  const subOptions = Array.from(
+                    new Set([
+                      ...(catObj?.sub_categories || []),
+                      ...(currentVal.sub_category ? [currentVal.sub_category] : []),
+                    ])
+                  );
+                  const isDirty = Boolean(quickEdits[exp.id]);
+
+                  return (
+                    <div
+                      key={exp.id}
+                      className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-2.5 min-w-0"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+                        <div className="min-w-0 flex-1">
+                          <span className="font-mono font-bold text-sky-400 mr-2">
+                            {exp.receipt_code}
+                          </span>
+                          <span className="text-white font-medium break-words">
+                            {exp.description}
+                          </span>
+                        </div>
+                        <span className="font-mono font-bold text-emerald-400 shrink-0">
+                          {formatINR(exp.amount)}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-center text-xs">
+                        <select
+                          value={currentVal.category}
+                          onChange={(e) =>
+                            handleQuickEditChange(exp, 'category', e.target.value)
+                          }
+                          className="w-full min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
+                        >
+                          {Array.from(
+                            new Set([
+                              ...effectiveCategories.map((c) => c.name),
+                              currentVal.category,
+                            ])
+                          ).map((name) => (
+                            <option key={name} value={name}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+
+                        {subOptions.length > 0 ? (
+                          <select
+                            value={currentVal.sub_category}
+                            onChange={(e) =>
+                              handleQuickEditChange(exp, 'sub_category', e.target.value)
+                            }
+                            className="w-full min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-2 text-cyan-200 focus:outline-none focus:border-sky-500"
+                          >
+                            <option value="">No Sub-Category</option>
+                            {subOptions.map((sub) => (
+                              <option key={sub} value={sub}>
+                                {sub}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type="text"
+                            placeholder="Sub-category (optional)"
+                            value={currentVal.sub_category}
+                            onChange={(e) =>
+                              handleQuickEditChange(exp, 'sub_category', e.target.value)
+                            }
+                            className="w-full min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-2 text-cyan-200 focus:outline-none focus:border-sky-500"
+                          />
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={!isDirty || savingExpenseId === exp.id}
+                          onClick={() => handleSaveExpenseCategory(exp)}
+                          className="w-full py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          {savingExpenseId === exp.id ? (
+                            <>
+                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              Saving...
+                            </>
+                          ) : (
+                            <>
+                              <Save className="w-3.5 h-3.5" />
+                              Save &amp; Sync
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          TAB 3: DYNAMIC COMPANY MANAGEMENT
          ========================================================================= */}
       {activeTab === 'companies' && (
         <div className="space-y-6">
           {/* Top Bar */}
-          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-xl flex items-center justify-between">
-            <div>
+          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="font-bold text-white text-base flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-sky-400" />
-                Company Configurations & Google Links
+                <Building2 className="w-5 h-5 text-sky-400 shrink-0" />
+                <span>Company Configurations &amp; Google Links</span>
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
                 Each company syncs to its own Google Sheet and Google Drive folder. Add 3rd+ companies seamlessly.
@@ -593,7 +1362,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   is_active: true,
                 })
               }
-              className="py-2 px-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-sky-600/20 transition-all"
+              className="py-2 px-3.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-sky-600/20 transition-all shrink-0"
             >
               <Plus className="w-4 h-4" />
               Add Company
@@ -610,14 +1379,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           {editingCompany && (
             <form
               onSubmit={handleSaveCompany}
-              className="bg-slate-900/90 border border-sky-500/30 rounded-2xl p-5 shadow-xl space-y-4"
+              className="bg-slate-900/90 border border-sky-500/30 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4"
             >
               <h4 className="font-semibold text-white text-sm">
                 {editingCompany.id ? 'Edit Company' : 'Add New Company'}
               </h4>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-                <div>
+                <div className="min-w-0">
                   <label className="block text-slate-300 font-medium mb-1">Company Name *</label>
                   <input
                     type="text"
@@ -627,11 +1396,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     onChange={(e) =>
                       setEditingCompany({ ...editingCompany, name: e.target.value })
                     }
-                    className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block text-slate-300 font-medium mb-1">
                     Short Code (e.g. CO1, CO2, CO3) *
                   </label>
@@ -646,11 +1415,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         code: e.target.value.toUpperCase(),
                       })
                     }
-                    className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block text-slate-300 font-medium mb-1">
                     Google Sheet ID
                   </label>
@@ -664,11 +1433,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         google_sheet_id: e.target.value,
                       })
                     }
-                    className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block text-slate-300 font-medium mb-1">
                     Sheet Tab Name
                   </label>
@@ -682,11 +1451,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         sheet_tab_name: e.target.value,
                       })
                     }
-                    className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
                   />
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <label className="block text-slate-300 font-medium mb-1">
                     Google Drive Folder ID
                   </label>
@@ -700,11 +1469,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         google_drive_folder_id: e.target.value,
                       })
                     }
-                    className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
                   />
                 </div>
 
-                <div className="flex items-center gap-2 pt-5">
+                <div className="flex items-center gap-2 pt-2 sm:pt-5">
                   <input
                     type="checkbox"
                     id="isActiveComp"
@@ -748,15 +1517,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             {companies.map((c) => (
               <div
                 key={c.id}
-                className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-3"
+                className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg space-y-3 min-w-0 overflow-hidden"
               >
-                <div className="flex items-start justify-between">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-0.5 rounded text-xs font-bold bg-sky-500/20 text-sky-400 font-mono">
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <span className="px-2 py-0.5 rounded text-xs font-bold bg-sky-500/20 text-sky-400 font-mono shrink-0">
                         {c.code}
                       </span>
-                      <h4 className="font-bold text-white text-base">{c.name}</h4>
+                      <h4 className="font-bold text-white text-sm sm:text-base truncate">{c.name}</h4>
                     </div>
                     <p className="text-[11px] text-slate-400">
                       Receipt Code format: <span className="font-mono text-slate-300">{c.code}-YYYYMMDD-001</span>
@@ -764,7 +1533,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
                   <button
                     onClick={() => setEditingCompany(c)}
-                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
+                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white shrink-0"
                     title="Edit Company"
                   >
                     <Edit2 className="w-4 h-4" />
@@ -772,19 +1541,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
 
                 <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800/80 text-xs space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Google Sheet:</span>
-                    <span className="font-mono text-slate-300 truncate max-w-[200px]">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="text-slate-400 shrink-0">Google Sheet:</span>
+                    <span className="font-mono text-slate-300 truncate max-w-[160px] sm:max-w-[200px]">
                       {c.google_sheet_id ? `...${c.google_sheet_id.slice(-10)}` : 'Not connected'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-slate-400">Sheet Tab:</span>
                     <span className="font-semibold text-slate-200">{c.sheet_tab_name || 'Expenses'}</span>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-400">Drive Folder:</span>
-                    <span className="font-mono text-slate-300 truncate max-w-[200px]">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="text-slate-400 shrink-0">Drive Folder:</span>
+                    <span className="font-mono text-slate-300 truncate max-w-[160px] sm:max-w-[200px]">
                       {c.google_drive_folder_id ? `...${c.google_drive_folder_id.slice(-10)}` : 'Not configured'}
                     </span>
                   </div>
@@ -804,15 +1573,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* =========================================================================
-          TAB 3: HISTORICAL CSV BULK IMPORT
+          TAB 4: HISTORICAL CSV BULK IMPORT
          ========================================================================= */}
       {activeTab === 'csv' && (
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-6">
+        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-6 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <h3 className="font-bold text-white text-base flex items-center gap-2">
-                <FileSpreadsheet className="w-5 h-5 text-sky-400" />
-                Historical CSV Bulk Import
+                <FileSpreadsheet className="w-5 h-5 text-sky-400 shrink-0" />
+                <span>Historical CSV Bulk Import</span>
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
                 Upload existing spreadsheets to backfill past expenses into Supabase and sync them directly to company Google Sheets.
@@ -820,7 +1589,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
             <button
               onClick={downloadSampleCSV}
-              className="py-2 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400 text-xs font-semibold flex items-center gap-1.5 transition-colors border border-slate-700/60"
+              className="py-2 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400 text-xs font-semibold flex items-center gap-1.5 transition-colors border border-slate-700/60 shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               Download Sample CSV
@@ -835,7 +1604,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           )}
 
           {/* Upload Area */}
-          <div className="border-2 border-dashed border-slate-800 hover:border-sky-500/50 rounded-2xl p-6 text-center bg-slate-950/40">
+          <div className="border-2 border-dashed border-slate-800 hover:border-sky-500/50 rounded-2xl p-5 sm:p-6 text-center bg-slate-950/40">
             <input
               type="file"
               accept=".csv"
@@ -850,8 +1619,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-sky-400 flex items-center justify-center">
                 <Upload className="w-6 h-6" />
               </div>
-              <div>
-                <p className="text-sm font-semibold text-white">
+              <div className="max-w-full px-2">
+                <p className="text-sm font-semibold text-white break-all">
                   {csvFile ? csvFile.name : 'Choose CSV file to import'}
                 </p>
                 <p className="text-xs text-slate-400 mt-0.5">
@@ -953,7 +1722,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   ) : (
                     <>
                       <FolderSync className="w-4 h-4" />
-                      Import {csvRows.length} Expenses & Sync to Google Sheets
+                      Import {csvRows.length} Expenses &amp; Sync to Google Sheets
                     </>
                   )}
                 </button>

@@ -27,6 +27,7 @@ interface ParseResponse {
   merchant_or_payee: string;
   description: string;
   suggested_category: string;
+  suggested_sub_category?: string;
   confidence_score: number;
   low_confidence_fields: string[];
   detected_amounts?: DetectedImageAmount[];
@@ -194,17 +195,27 @@ Carefully read ALL text in English, Hindi, and numbers to extract the following 
      * 'Petty Cash' (General petty office expense)
      * 'Misc' (Default fallback if unclear)
 
-9. confidence_score (number):
+9. suggested_sub_category (string):
+   - A specific sub-category fitting the chosen category, e.g.:
+     * Under 'Travel': 'Porter / Logistics', 'Tip / Loading / Waiting', 'Bus / Train', 'Toll / Fastag'
+     * Under 'Metro': 'Ticket / QR', 'Smart Card Recharge'
+     * Under 'Food & Tea': 'Chai & Snacks', 'Lunch / Meal', 'Dinner', 'Water / Beverages'
+     * Under 'Rickshaw / Auto / Cab': 'Auto / E-Rickshaw', 'Uber / Ola / Rapido', 'Waiting Charge'
+     * Under 'Fuel / Vehicle': 'Petrol', 'Diesel', 'CNG', 'Parking Slip', 'Maintenance / Repair'
+     * Under 'Office & Operations': 'Printing & Stationery', 'Courier / Dispatch', 'Cleaning', 'Internet / Utility'
+     * Or "" if unclear.
+
+10. confidence_score (number):
    - Float between 0.0 and 1.0 indicating OCR certainty.
 
-10. low_confidence_fields (string[]):
+11. low_confidence_fields (string[]):
     - List of any field names that were unreadable, absent, or guessed.
 
-11. detected_amounts (array):
+12. detected_amounts (array):
     - For each image (1-based image_index), report:
       { "image_index": number, "role": "payment_app" | "order_bill" | "extra_charge" | "receipt", "label": string (e.g. "Porter Order", "GPay Payment"), "amount": number or null }
 
-12. amount_selection_reason (string):
+13. amount_selection_reason (string):
     - Short human-friendly note explaining the chosen final amount (e.g., "Used Payment App amount ₹800 instead of Order ₹750 (includes ₹50 extra)" or "Single receipt scan").
 
 Return ONLY valid JSON with this exact structure:
@@ -217,6 +228,7 @@ Return ONLY valid JSON with this exact structure:
   "merchant_or_payee": string,
   "description": string,
   "suggested_category": string,
+  "suggested_sub_category": string,
   "confidence_score": number,
   "low_confidence_fields": string[],
   "detected_amounts": [

@@ -148,6 +148,7 @@ create table if not exists public.expenses (
     expense_time time not null default '12:00:00',
     expense_timestamp timestamptz not null,
     category text not null,
+    sub_category text not null default '',
     payment_type text not null, -- 'Paytm / UPI', 'Bank Transfer', 'Credit / Debit Card', 'Cash', 'Petty Cash'
     paid_from text not null,    -- 'Personal Account', 'Personal Cash', 'Company Petty Cash', 'Company Account'
     merchant_or_payee text not null default '',
@@ -164,9 +165,21 @@ create table if not exists public.expenses (
     updated_at timestamptz not null default now()
 );
 
--- In case table already exists without project_id or receipt_attachments
+-- In case table already exists without project_id, receipt_attachments, or sub_category
 alter table public.expenses add column if not exists project_id uuid references public.projects(id) on delete set null;
 alter table public.expenses add column if not exists receipt_attachments jsonb not null default '[]'::jsonb;
+alter table public.expenses add column if not exists sub_category text not null default '';
+
+-- Dynamic Categories & Sub-Categories Table
+create table if not exists public.expense_categories (
+    id uuid primary key default gen_random_uuid(),
+    name text not null unique,
+    sub_categories jsonb not null default '[]'::jsonb,
+    sort_order integer not null default 0,
+    is_active boolean not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
 
 -- Fast query indexes
 create index if not exists idx_expenses_company_id on public.expenses(company_id);

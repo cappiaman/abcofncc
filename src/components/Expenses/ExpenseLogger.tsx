@@ -9,7 +9,8 @@ import { useAuth } from '../../context/AuthContext';
 import {
   Company,
   Project,
-  EXPENSE_CATEGORIES,
+  ExpenseCategoryConfig,
+  DEFAULT_EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
   PAID_FROM_SOURCES,
   CategoryType,
@@ -60,6 +61,7 @@ interface SelectedPhoto {
 interface ExpenseLoggerProps {
   companies: Company[];
   projects?: Project[];
+  categories?: ExpenseCategoryConfig[];
   onExpenseCreated: (keepLogging?: boolean) => void;
   defaultCompanyId?: string;
 }
@@ -67,6 +69,7 @@ interface ExpenseLoggerProps {
 export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
   companies,
   projects = [],
+  categories = DEFAULT_EXPENSE_CATEGORIES,
   onExpenseCreated,
   defaultCompanyId,
 }) => {
@@ -97,6 +100,12 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
 
   const effectiveCompanies = companies && companies.length > 0 ? companies : DEFAULT_COMPANIES;
 
+  const activeCategories = (
+    categories && categories.length > 0 ? categories : DEFAULT_EXPENSE_CATEGORIES
+  ).filter((c) => c.is_active);
+  const effectiveCategories =
+    activeCategories.length > 0 ? activeCategories : DEFAULT_EXPENSE_CATEGORIES;
+
   // Form Fields
   const [companyId, setCompanyId] = useState<string>(
     defaultCompanyId || effectiveCompanies[0].id
@@ -105,7 +114,12 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
   const [amount, setAmount] = useState<string>('');
   const [expenseDate, setExpenseDate] = useState<string>(getTodayDateStr());
   const [expenseTime, setExpenseTime] = useState<string>(getCurrentTimeStr());
-  const [category, setCategory] = useState<CategoryType>('Food & Tea');
+  const [category, setCategory] = useState<CategoryType>(
+    effectiveCategories[1]?.name || effectiveCategories[0]?.name || 'Food & Tea'
+  );
+  const [subCategory, setSubCategory] = useState<string>(
+    effectiveCategories[1]?.sub_categories?.[0] || ''
+  );
   const [paymentType, setPaymentType] = useState<PaymentMethod>('Paytm / UPI');
   const [paidFrom, setPaidFrom] = useState<PaidFromSource>('Personal Account');
   const [merchantOrPayee, setMerchantOrPayee] = useState<string>('');
@@ -258,8 +272,22 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
       if (result.payment_type && PAYMENT_METHODS.includes(result.payment_type as PaymentMethod)) {
         setPaymentType(result.payment_type as PaymentMethod);
       }
-      if (result.suggested_category && EXPENSE_CATEGORIES.includes(result.suggested_category as CategoryType)) {
-        setCategory(result.suggested_category as CategoryType);
+      if (result.suggested_category) {
+        const matchedCat = effectiveCategories.find(
+          (c) => c.name.toLowerCase() === result.suggested_category.toLowerCase()
+        );
+        if (matchedCat) {
+          setCategory(matchedCat.name);
+          if (result.suggested_sub_category) {
+            setSubCategory(result.suggested_sub_category);
+          } else if (matchedCat.sub_categories.length > 0) {
+            setSubCategory(matchedCat.sub_categories[0]);
+          } else {
+            setSubCategory('');
+          }
+        }
+      } else if (result.suggested_sub_category) {
+        setSubCategory(result.suggested_sub_category);
       }
       if (result.low_confidence_fields && Array.isArray(result.low_confidence_fields)) {
         setLowConfidenceFields(result.low_confidence_fields);
@@ -284,9 +312,12 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
   const applyCashPreset = (
     cat: CategoryType,
     payFrom: PaidFromSource,
-    defaultDesc: string
+    defaultDesc: string,
+    defaultSubCat = ''
   ) => {
     setCategory(cat);
+    const matched = effectiveCategories.find((c) => c.name === cat);
+    setSubCategory(defaultSubCat || matched?.sub_categories?.[0] || '');
     setPaymentType('Cash');
     setPaidFrom(payFrom);
     setDescription(defaultDesc);
@@ -308,7 +339,9 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
     setAmount('');
     setExpenseDate(getTodayDateStr());
     setExpenseTime(getCurrentTimeStr());
-    setCategory('Food & Tea');
+    const defaultCat = effectiveCategories[1] || effectiveCategories[0];
+    setCategory(defaultCat?.name || 'Food & Tea');
+    setSubCategory(defaultCat?.sub_categories?.[0] || '');
     setPaymentType(mode === 'ai' ? 'Paytm / UPI' : 'Cash');
     setPaidFrom(mode === 'ai' ? 'Personal Account' : 'Personal Cash');
     setMerchantOrPayee('');
@@ -337,7 +370,9 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
     setAmount('');
     setExpenseDate(getTodayDateStr());
     setExpenseTime(getCurrentTimeStr());
-    setCategory('Food & Tea');
+    const defaultCat = effectiveCategories[1] || effectiveCategories[0];
+    setCategory(defaultCat?.name || 'Food & Tea');
+    setSubCategory(defaultCat?.sub_categories?.[0] || '');
     setPaymentType(mode === 'ai' ? 'Paytm / UPI' : 'Cash');
     setPaidFrom(mode === 'ai' ? 'Personal Account' : 'Personal Cash');
     setMerchantOrPayee('');
@@ -439,6 +474,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
           expense_time: expenseTime || '12:00:00',
           expense_timestamp: expenseTimestamp,
           category,
+          sub_category: subCategory.trim(),
           payment_type: paymentType,
           paid_from: paidFrom,
           merchant_or_payee: merchantOrPayee.trim() || description.trim(),
@@ -498,7 +534,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
   const sumOfDetected = numericDetected.reduce((sum, item) => sum + item.amount, 0);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6 pb-20 md:pb-6">
+    <div className="w-full max-w-2xl mx-auto space-y-5 sm:space-y-6 pb-6">
       {/* Mode Switcher */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 grid grid-cols-2 gap-1 shadow-lg">
         <button
@@ -508,14 +544,14 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
             setPaymentType('Paytm / UPI');
             setPaidFrom('Personal Account');
           }}
-          className={`py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
+          className={`min-w-0 py-2.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
             mode === 'ai'
               ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Sparkles className="w-4 h-4 text-sky-300" />
-          <span>AI Screenshot Scan</span>
+          <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300 shrink-0" />
+          <span className="truncate">AI Screenshot Scan</span>
         </button>
         <button
           type="button"
@@ -524,14 +560,14 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
             setPaymentType('Cash');
             setPaidFrom('Personal Cash');
           }}
-          className={`py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
+          className={`min-w-0 py-2.5 px-2 sm:px-4 rounded-xl text-[11px] sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
             mode === 'manual'
               ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
-          <Coins className="w-4 h-4 text-amber-300" />
-          <span>Cash / Manual Entry</span>
+          <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+          <span className="truncate">Cash / Manual</span>
         </button>
       </div>
 
@@ -625,7 +661,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
         onSubmit={handleSubmit}
         toolname="log_company_expense"
         tooldescription="Submit an expense record with INR amount, category, payment method, and receipt screenshots to Supabase, Google Drive, and Google Sheets."
-        className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xl space-y-6"
+        className="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 sm:p-6 shadow-xl space-y-5 sm:space-y-6 overflow-hidden"
       >
         {/* Hidden File Inputs (Gallery supports multiple selection!) */}
         <input
@@ -921,19 +957,19 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
         {/* Form Fields Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {/* Target Company & Project Selection */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:col-span-2">
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Target Company *</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:col-span-2 min-w-0">
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5 min-w-0">
+                  <Building2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate">Target Company *</span>
                 </label>
                 {companyId && (
                   <a
                     href={`https://docs.google.com/spreadsheets/d/${effectiveCompanies.find((c) => c.id === companyId)?.google_sheet_id || '1hqdEGXo2GcsJrB49z_DKivLayQUzqq3x8hOzw8tc9Fk'}/edit`}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-[10px] text-emerald-400 hover:text-emerald-300 flex items-center gap-1"
+                    className="text-[10px] text-emerald-400 hover:text-emerald-300 flex items-center gap-1 shrink-0"
                     title="Open company Google Sheet"
                   >
                     <span>Google Sheet</span>
@@ -945,7 +981,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
                 required
                 value={companyId}
                 onChange={(e) => setCompanyId(e.target.value)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
               >
                 {effectiveCompanies.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -955,17 +991,17 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-purple-400" />
-                  <span>Assign to Project (Optional)</span>
+                  <Tag className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                  <span className="truncate">Assign to Project (Optional)</span>
                 </label>
               </div>
               <select
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
-                className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
+                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
               >
                 <option value="">No Project (General Operations)</option>
                 {projects.map((p) => (
@@ -978,10 +1014,10 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
           </div>
 
           {/* Amount (INR) */}
-          <div>
+          <div className="min-w-0 sm:col-span-2">
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                <IndianRupee className="w-3.5 h-3.5 text-emerald-400" />
+                <IndianRupee className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span>Amount (INR ₹) *</span>
               </label>
               {isFieldLowConfidence('amount') && (
@@ -998,7 +1034,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
                 placeholder="0.00"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className={`w-full bg-slate-950/70 border rounded-xl pl-8 pr-4 py-2.5 text-sm text-white font-mono font-medium focus:outline-none transition-colors ${
+                className={`w-full min-w-0 bg-slate-950/70 border rounded-xl pl-8 pr-4 py-2.5 text-sm text-white font-mono font-medium focus:outline-none transition-colors ${
                   isFieldLowConfidence('amount')
                     ? 'border-amber-500/60 focus:border-amber-400'
                     : 'border-slate-800 focus:border-sky-500'
@@ -1008,19 +1044,29 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
           </div>
 
           {/* Category */}
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                <Tag className="w-3.5 h-3.5 text-sky-400" />
+                <Tag className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span>Expense Category *</span>
               </label>
             </div>
             <select
               value={category}
-              onChange={(e) => setCategory(e.target.value as CategoryType)}
-              className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
+              onChange={(e) => {
+                const nextCat = e.target.value;
+                setCategory(nextCat);
+                const matched = effectiveCategories.find((c) => c.name === nextCat);
+                setSubCategory(matched?.sub_categories?.[0] || '');
+              }}
+              className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
             >
-              {EXPENSE_CATEGORIES.map((cat) => (
+              {Array.from(
+                new Set([
+                  ...effectiveCategories.map((c) => c.name),
+                  ...(category ? [category] : []),
+                ])
+              ).map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -1028,11 +1074,55 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
             </select>
           </div>
 
-          {/* Date Picker (Supports past dates & times) */}
-          <div>
+          {/* Sub-Category */}
+          <div className="min-w-0">
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-sky-400" />
+                <Tag className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span>Sub-Category</span>
+              </label>
+            </div>
+            {(() => {
+              const catObj = effectiveCategories.find((c) => c.name === category);
+              const subList = Array.from(
+                new Set([
+                  ...(catObj?.sub_categories || []),
+                  ...(subCategory ? [subCategory] : []),
+                ])
+              );
+              if (subList.length > 0) {
+                return (
+                  <select
+                    value={subCategory}
+                    onChange={(e) => setSubCategory(e.target.value)}
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
+                  >
+                    <option value="">General / None</option>
+                    {subList.map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub}
+                      </option>
+                    ))}
+                  </select>
+                );
+              }
+              return (
+                <input
+                  type="text"
+                  placeholder="Optional sub-category"
+                  value={subCategory}
+                  onChange={(e) => setSubCategory(e.target.value)}
+                  className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              );
+            })()}
+          </div>
+
+          {/* Date Picker (Supports past dates & times) */}
+          <div className="min-w-0">
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span>Date (Historical Supported) *</span>
               </label>
             </div>
@@ -1041,15 +1131,15 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
               required
               value={expenseDate}
               onChange={(e) => setExpenseDate(e.target.value)}
-              className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
+              className="w-full min-w-0 max-w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
             />
           </div>
 
           {/* Time Picker */}
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-sky-400" />
+                <Clock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span>Time *</span>
               </label>
             </div>
@@ -1058,7 +1148,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
               required
               value={expenseTime}
               onChange={(e) => setExpenseTime(e.target.value)}
-              className="w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
+              className="w-full min-w-0 max-w-full bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
             />
           </div>
 

@@ -20,8 +20,8 @@ export const AwaitingApproval: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-950 via-slate-900 to-amber-950/40">
-      <div className="w-full max-w-md bg-slate-900/90 border border-amber-500/20 rounded-2xl shadow-2xl backdrop-blur-xl p-6 sm:p-8 text-center">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex items-center justify-center p-3 sm:p-4 bg-gradient-to-br from-slate-950 via-slate-900 to-amber-950/40">
+      <div className="w-full max-w-md bg-slate-900/90 border border-amber-500/20 rounded-2xl shadow-2xl backdrop-blur-xl p-5 sm:p-8 text-center overflow-hidden">
         <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 mb-5 shadow-inner">
           <Clock className="w-8 h-8 animate-pulse" />
         </div>
@@ -33,9 +33,9 @@ export const AwaitingApproval: React.FC = () => {
         </p>
 
         <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 text-left mb-6 space-y-2">
-          <div className="flex justify-between text-xs">
-            <span className="text-slate-400">Registered Email:</span>
-            <span className="text-slate-200 font-mono">{profile?.email}</span>
+          <div className="flex flex-wrap items-center justify-between gap-1 text-xs min-w-0">
+            <span className="text-slate-400 shrink-0">Registered Email:</span>
+            <span className="text-slate-200 font-mono truncate max-w-full">{profile?.email}</span>
           </div>
           <div className="flex justify-between text-xs">
             <span className="text-slate-400">Account Status:</span>

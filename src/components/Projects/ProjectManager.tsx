@@ -276,61 +276,61 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   const googleSheetUrl = `https://docs.google.com/spreadsheets/d/${activeCompany.google_sheet_id}/edit`;
 
   return (
-    <div className="space-y-6 pb-20 md:pb-6">
+    <div className="w-full min-w-0 space-y-6 pb-6">
       {/* Top Header & Actions */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <FolderKanban className="w-6 h-6 text-sky-400" />
-            Projects & Operations Tracker
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-3 sm:gap-4 overflow-hidden">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+            <FolderKanban className="w-5 h-5 sm:w-6 sm:h-6 text-sky-400 shrink-0" />
+            <span className="truncate">Projects &amp; Operations Tracker</span>
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             Track project value, operational expense percentage, people involved, manufacturing unit, and contacts.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           {/* Quick link to company Google Sheet */}
           <a
             href={googleSheetUrl}
             target="_blank"
             rel="noreferrer"
-            className="py-2.5 px-3.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
+            className="py-2 sm:py-2.5 px-3 sm:px-3.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
             title={`Open ${activeCompany.name} Google Sheet`}
           >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-            <span className="hidden sm:inline">Open Google Sheet</span>
+            <FileSpreadsheet className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>Sheet</span>
             <ExternalLink className="w-3 h-3 opacity-70" />
           </a>
 
           {/* Create Project Button (Always Visible) */}
           <button
             onClick={handleOpenCreate}
-            className="py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-sky-600/25 transition-all active:scale-95"
+            className="flex-1 sm:flex-initial py-2 sm:py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-lg shadow-sky-600/25 transition-all active:scale-95"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>Create Project</span>
           </button>
         </div>
       </div>
 
       {/* Search and Filters */}
-      <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
+      <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 overflow-hidden">
+        <div className="relative flex-1 min-w-0">
           <Search className="absolute left-3.5 top-2.5 w-4 h-4 text-slate-500" />
           <input
             type="text"
-            placeholder="Search by name, code, client, location, unit, communication..."
+            placeholder="Search name, code, client, location, unit..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-slate-950/70 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+            className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl pl-9 pr-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
           />
         </div>
 
         <select
           value={filterCompany}
           onChange={(e) => setFilterCompany(e.target.value)}
-          className="bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
+          className="w-full sm:w-auto min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
         >
           <option value="">All Companies</option>
           {effectiveCompanies.map((c) => (
@@ -343,7 +343,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
-          className="bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
+          className="w-full sm:w-auto min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
         >
           <option value="">All Statuses</option>
           <option value="active">Active</option>
@@ -388,7 +388,7 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
             return (
               <div
                 key={p.id}
-                className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4 hover:border-slate-700 transition-all flex flex-col justify-between"
+                className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4 hover:border-slate-700 transition-all flex flex-col justify-between overflow-hidden min-w-0"
               >
                 {/* Header: Code, Name, Status */}
                 <div className="space-y-2.5">
@@ -430,14 +430,14 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                 </div>
 
                 {/* Project Details Grid (People, Location, Unit, Communication) */}
-                <div className="grid grid-cols-2 gap-2 text-xs pt-3 border-t border-slate-800/80">
+                <div className="grid grid-cols-2 gap-2 text-xs pt-3 border-t border-slate-800/80 min-w-0">
                   {/* People Involved */}
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/60 space-y-1">
+                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/60 space-y-1 min-w-0">
                     <div className="flex items-center gap-1 text-[11px] text-slate-400">
                       <Users className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-                      <span>People Involved</span>
+                      <span className="truncate">People Involved</span>
                     </div>
-                    <div className="font-semibold text-white">
+                    <div className="font-semibold text-white truncate">
                       {p.people_count ? `${p.people_count} People` : 'Not specified'}
                     </div>
                     {p.people_involved && (
@@ -448,10 +448,10 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   </div>
 
                   {/* Place of Project */}
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/60 space-y-1">
+                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/60 space-y-1 min-w-0">
                     <div className="flex items-center gap-1 text-[11px] text-slate-400">
                       <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                      <span>Place / Location</span>
+                      <span className="truncate">Place / Location</span>
                     </div>
                     <div className="font-semibold text-white truncate" title={p.project_location}>
                       {p.project_location || 'Not specified'}
@@ -459,10 +459,10 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   </div>
 
                   {/* Manufacturing Unit Utilized */}
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/60 space-y-1">
+                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/60 space-y-1 min-w-0">
                     <div className="flex items-center gap-1 text-[11px] text-slate-400">
                       <Factory className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>Mfg Unit</span>
+                      <span className="truncate">Mfg Unit</span>
                     </div>
                     <div className="font-semibold text-white truncate" title={p.manufacturing_unit}>
                       {p.manufacturing_unit || 'Not specified'}
@@ -470,10 +470,10 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                   </div>
 
                   {/* Communication */}
-                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/60 space-y-1">
+                  <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800/60 space-y-1 min-w-0">
                     <div className="flex items-center gap-1 text-[11px] text-slate-400">
                       <PhoneCall className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                      <span>Communication</span>
+                      <span className="truncate">Communication</span>
                     </div>
                     <div className="font-semibold text-white truncate" title={p.communication}>
                       {p.communication || 'Not specified'}

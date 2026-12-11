@@ -15,7 +15,14 @@ import { ExpenseList } from './components/Expenses/ExpenseList';
 import { ProjectManager } from './components/Projects/ProjectManager';
 import { SummaryDashboard } from './components/Summary/SummaryDashboard';
 import { AdminPanel } from './components/Admin/AdminPanel';
-import { Company, Expense, Project, DEFAULT_COMPANIES } from './types';
+import {
+  Company,
+  Expense,
+  Project,
+  ExpenseCategoryConfig,
+  DEFAULT_COMPANIES,
+  DEFAULT_EXPENSE_CATEGORIES,
+} from './types';
 import { supabase, isConfigured } from './lib/supabase';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 
@@ -25,6 +32,7 @@ const MainContent: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('log');
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>(DEFAULT_COMPANIES[0].id);
   const [companies, setCompanies] = useState<Company[]>(DEFAULT_COMPANIES);
+  const [categories, setCategories] = useState<ExpenseCategoryConfig[]>(DEFAULT_EXPENSE_CATEGORIES);
   const [projects, setProjects] = useState<Project[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
@@ -64,6 +72,30 @@ const MainContent: React.FC = () => {
     } catch (err) {
       console.warn('Error fetching companies, using default companies:', err);
       setCompanies(DEFAULT_COMPANIES);
+    }
+  }, []);
+
+  // Load Expense Categories & Sub-Categories
+  const loadCategories = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('expense_categories')
+        .select('*')
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
+
+      if (!error && data && data.length > 0) {
+        const normalized = data.map((row: any) => ({
+          ...row,
+          sub_categories: Array.isArray(row.sub_categories) ? row.sub_categories : [],
+        }));
+        setCategories(normalized as ExpenseCategoryConfig[]);
+      } else {
+        setCategories(DEFAULT_EXPENSE_CATEGORIES);
+      }
+    } catch (err) {
+      console.warn('Error loading categories, using defaults:', err);
+      setCategories(DEFAULT_EXPENSE_CATEGORIES);
     }
   }, []);
 
@@ -109,6 +141,7 @@ const MainContent: React.FC = () => {
   useEffect(() => {
     if (user) {
       loadCompanies();
+      loadCategories();
       loadProjects();
       loadExpenses();
       loadPendingApprovals();
@@ -121,6 +154,18 @@ const MainContent: React.FC = () => {
           { event: '*', schema: 'public', table: 'expenses' },
           () => {
             loadExpenses();
+          }
+        )
+        .subscribe();
+
+      // Listen for realtime category changes
+      const categoriesChannel = supabase
+        .channel('categories-changes')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'expense_categories' },
+          () => {
+            loadCategories();
           }
         )
         .subscribe();
@@ -139,10 +184,11 @@ const MainContent: React.FC = () => {
 
       return () => {
         supabase.removeChannel(channel);
+        supabase.removeChannel(categoriesChannel);
         supabase.removeChannel(profilesChannel);
       };
     }
-  }, [user, loadCompanies, loadProjects, loadExpenses, loadPendingApprovals]);
+  }, [user, loadCompanies, loadCategories, loadProjects, loadExpenses, loadPendingApprovals]);
 
   // Loading Screen
   if (isLoading) {
@@ -182,6 +228,7 @@ const MainContent: React.FC = () => {
         <ExpenseLogger
           companies={companies}
           projects={projects}
+          categories={categories}
           onExpenseCreated={(keepLogging = false) => {
             loadExpenses();
             if (!keepLogging) {
@@ -197,6 +244,7 @@ const MainContent: React.FC = () => {
           expenses={expenses}
           companies={companies}
           projects={projects}
+          categories={categories}
           onRefresh={loadExpenses}
           selectedCompanyId={selectedCompanyId}
         />
@@ -223,7 +271,10 @@ const MainContent: React.FC = () => {
       {activeTab === 'admin' && isAdmin && (
         <AdminPanel
           companies={companies}
+          categories={categories}
+          expenses={expenses}
           onCompaniesChanged={loadCompanies}
+          onCategoriesChanged={loadCategories}
           onExpensesChanged={loadExpenses}
         />
       )}

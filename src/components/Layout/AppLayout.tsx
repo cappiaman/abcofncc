@@ -9,7 +9,6 @@ import { Sidebar } from './Sidebar';
 import { BottomNav, NavTab } from './BottomNav';
 import { InstallAppPrompt } from './InstallAppPrompt';
 import { Company } from '../../types';
-import { Users, AlertTriangle } from 'lucide-react';
 
 interface AppLayoutProps {
   companies: Company[];
@@ -33,7 +32,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const { isAdmin } = useAuth();
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Header */}
       <Header
         companies={companies}
@@ -48,11 +47,11 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
       {/* Admin Action Notification Banner */}
       {isAdmin && pendingApprovalCount > 0 && activeTab !== 'admin' && (
-        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 text-xs text-amber-200 flex items-center justify-between gap-3 shadow-inner">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-            <span>
-              <strong>{pendingApprovalCount} team member{pendingApprovalCount > 1 ? 's' : ''}</strong> waiting for admin approval.
+        <div className="bg-amber-500/15 border-b border-amber-500/30 px-3 sm:px-4 py-2.5 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2 shadow-inner">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" />
+            <span className="truncate">
+              <strong>{pendingApprovalCount} team member{pendingApprovalCount > 1 ? 's' : ''}</strong> awaiting approval.
             </span>
           </div>
           <button
@@ -64,12 +63,12 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         </div>
       )}
 
-      <div className="flex-1 flex max-w-7xl w-full mx-auto">
+      <div className="flex-1 flex w-full max-w-7xl mx-auto min-w-0">
         {/* Desktop Sidebar */}
         <Sidebar activeTab={activeTab} onTabChange={onTabChange} pendingApprovalCount={pendingApprovalCount} />
 
         {/* Main View Area */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-full overflow-x-hidden">
+        <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-6 lg:p-8 pb-24 md:pb-8 overflow-x-hidden">
           {children}
         </main>
       </div>

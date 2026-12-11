@@ -26,8 +26,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onTabChange, pe
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-slate-900/95 backdrop-blur-xl border-t border-slate-800/80 md:hidden safe-area-pb">
-      <div className={`grid ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'} max-w-lg mx-auto h-16`}>
+    <nav className="fixed bottom-0 left-0 right-0 w-full max-w-full z-40 bg-slate-900/95 backdrop-blur-xl border-t border-slate-800/80 md:hidden safe-area-pb overflow-hidden">
+      <div className={`grid ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'} w-full max-w-lg mx-auto h-16`}>
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -35,7 +35,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onTabChange, pe
             <button
               key={tab.id}
               onClick={() => onTabChange(tab.id)}
-              className={`relative flex flex-col items-center justify-center gap-1 transition-all ${
+              className={`relative min-w-0 flex flex-col items-center justify-center gap-1 px-0.5 transition-all ${
                 isActive
                   ? 'text-sky-400 font-semibold'
                   : 'text-slate-400 hover:text-slate-200'
@@ -49,7 +49,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onTabChange, pe
                   </span>
                 )}
               </div>
-              <span className="text-[10px]">{tab.label}</span>
+              <span className="text-[10px] truncate max-w-full">{tab.label}</span>
             </button>
           );
         })}

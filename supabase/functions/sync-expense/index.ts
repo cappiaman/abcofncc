@@ -411,13 +411,17 @@ Deno.serve(async (req: Request) => {
       const nowFormatted = new Date().toISOString().replace("T", " ").substring(0, 19);
 
       // Exact 13 columns
+      const categoryLabel = expense.sub_category
+        ? `${expense.category} (${expense.sub_category})`
+        : expense.category;
+
       const rowValues = [
         expense.receipt_code,
         expense.expense_date,
         expense.expense_time ? expense.expense_time.substring(0, 5) : "12:00",
         company.name,
         expense.user?.full_name || "Member",
-        expense.category,
+        categoryLabel,
         expense.payment_type,
         expense.paid_from,
         expense.description || "-",
