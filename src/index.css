@@ -3,14 +3,14 @@
 @tailwind utilities;
 
 @layer base {
-  html,
-  body {
-    max-width: 100%;
-    overflow-x: hidden;
+  html {
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
     @apply bg-slate-950 text-slate-100 font-sans;
+    overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -22,7 +22,11 @@
   }
 }
 
-/* Safe area padding for mobile bottom bar with iOS Home Indicator */
+/* Safe area padding for iPhone notch / Dynamic Island and Home Indicator */
+.safe-area-pt {
+  padding-top: max(0.625rem, env(safe-area-inset-top, 0px));
+}
+
 .safe-area-pb {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }

@@ -26,7 +26,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onTabChange, pe
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 w-full max-w-full z-40 bg-slate-900/95 backdrop-blur-xl border-t border-slate-800/80 md:hidden safe-area-pb overflow-hidden">
+    <nav className="fixed bottom-0 left-0 right-0 w-full max-w-full z-40 bg-slate-900 border-t border-slate-800 md:hidden safe-area-pb overflow-hidden">
       <div className={`grid ${isAdmin ? 'grid-cols-5' : 'grid-cols-4'} w-full max-w-lg mx-auto h-16`}>
         {tabs.map((tab) => {
           const Icon = tab.icon;

@@ -32,7 +32,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const { isAdmin } = useAuth();
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-950 text-slate-100 flex flex-col">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Header */}
       <Header
         companies={companies}
@@ -68,7 +68,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         <Sidebar activeTab={activeTab} onTabChange={onTabChange} pendingApprovalCount={pendingApprovalCount} />
 
         {/* Main View Area */}
-        <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-6 lg:p-8 pb-24 md:pb-8 overflow-x-hidden">
+        <main className="flex-1 min-w-0 w-full max-w-full p-3 sm:p-6 lg:p-8 pb-24 md:pb-8 overflow-x-clip">
           {children}
         </main>
       </div>

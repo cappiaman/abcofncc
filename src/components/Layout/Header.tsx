@@ -57,7 +57,7 @@ export const Header: React.FC<HeaderProps> = ({
   const primarySheetUrl = `https://docs.google.com/spreadsheets/d/${targetSheetId}/edit`;
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-slate-900/90 backdrop-blur-md border-b border-slate-800/80 px-3 py-2.5 sm:px-6 sm:py-3">
+    <header className="relative md:sticky md:top-0 z-30 w-full bg-slate-900 border-b border-slate-800 px-3 pb-2.5 safe-area-pt sm:px-6 sm:py-3">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4 min-w-0">
         {/* App Title & Logo */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">

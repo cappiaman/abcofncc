@@ -68,8 +68,8 @@ export const AuthScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex items-center justify-center p-3 sm:p-4 bg-gradient-to-br from-slate-950 via-slate-900 to-sky-950">
-      <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-2xl shadow-2xl backdrop-blur-xl p-5 sm:p-8 overflow-hidden">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex items-center justify-center p-3 sm:p-4 safe-area-pt bg-gradient-to-br from-slate-950 via-slate-900 to-sky-950">
+      <div className="w-full max-w-md bg-slate-900/95 border border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-8 overflow-hidden">
         {/* App Branding */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-sky-400 mb-4 shadow-inner">

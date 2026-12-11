@@ -30,6 +30,10 @@ const MainContent: React.FC = () => {
   const { user, profile, isLoading, isAdmin, isApproved } = useAuth();
 
   const [activeTab, setActiveTab] = useState<NavTab>('log');
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [activeTab]);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>(DEFAULT_COMPANIES[0].id);
   const [companies, setCompanies] = useState<Company[]>(DEFAULT_COMPANIES);
   const [categories, setCategories] = useState<ExpenseCategoryConfig[]>(DEFAULT_EXPENSE_CATEGORIES);
