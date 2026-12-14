@@ -395,6 +395,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
   // Form Submission
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMessage(null);
     setSuccessMessage(null);
 
@@ -441,6 +442,72 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
     setIsSubmitting(true);
 
     try {
+      // 0. Guard against duplicate entries by Payment ID / UTR or identical (company, date, minute, amount)
+      const trimmedPaymentId = paymentId.trim();
+      const normalizedTime = (expenseTime || '12:00').slice(0, 5);
+      let duplicateMatch: {
+        receipt_code: string;
+        amount: number;
+        merchant_or_payee: string;
+        reason: string;
+      } | null = null;
+
+      if (
+        trimmedPaymentId &&
+        trimmedPaymentId.toLowerCase() !== 'n/a' &&
+        trimmedPaymentId.toLowerCase() !== 'none'
+      ) {
+        const { data: pidMatches } = await supabase
+          .from('expenses')
+          .select('receipt_code, amount, merchant_or_payee')
+          .eq('payment_id', trimmedPaymentId)
+          .limit(1);
+
+        if (pidMatches && pidMatches.length > 0) {
+          duplicateMatch = {
+            receipt_code: pidMatches[0].receipt_code,
+            amount: pidMatches[0].amount,
+            merchant_or_payee: pidMatches[0].merchant_or_payee,
+            reason: `matching Payment ID / UTR (${trimmedPaymentId})`,
+          };
+        }
+      }
+
+      if (!duplicateMatch) {
+        const { data: slotMatches } = await supabase
+          .from('expenses')
+          .select('receipt_code, expense_time, amount, merchant_or_payee')
+          .eq('company_id', finalCompanyId)
+          .eq('expense_date', expenseDate)
+          .eq('amount', numAmount)
+          .limit(10);
+
+        const sameMinuteMatch = (slotMatches || []).find(
+          (row) => (row.expense_time || '').slice(0, 5) === normalizedTime
+        );
+        if (sameMinuteMatch) {
+          duplicateMatch = {
+            receipt_code: sameMinuteMatch.receipt_code,
+            amount: sameMinuteMatch.amount,
+            merchant_or_payee: sameMinuteMatch.merchant_or_payee,
+            reason: `same company, date (${expenseDate}), time (${normalizedTime}), and amount (₹${numAmount})`,
+          };
+        }
+      }
+
+      if (duplicateMatch) {
+        const allowAnyway = window.confirm(
+          `Possible duplicate expense detected (${duplicateMatch.reason}).\n\nExisting entry: ${duplicateMatch.receipt_code} — ${duplicateMatch.merchant_or_payee} (₹${duplicateMatch.amount}).\n\nClick Cancel to stop (recommended), or OK to log it anyway.`
+        );
+        if (!allowAnyway) {
+          setErrorMessage(
+            `Duplicate blocked: matches existing ${duplicateMatch.receipt_code} (${duplicateMatch.reason}).`
+          );
+          setIsSubmitting(false);
+          return;
+        }
+      }
+
       // 1. Generate unique receipt code: {COMPANY_CODE}-{YYYYMMDD}-{SEQUENCE}
       const receiptCode = await getNextReceiptCode(selectedCompany.code, expenseDate);
 

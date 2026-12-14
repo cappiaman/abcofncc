@@ -99,14 +99,9 @@ export async function getNextReceiptCode(companyCode: string, expenseDate: strin
   }
 }
 
-/**
- * Trigger sync-expense Supabase Edge Function
- */
-export async function triggerExpenseSync(expenseId: string, oldCompanyId?: string) {
+async function invokeSyncExpense(body: Record<string, unknown>) {
   try {
-    const { data, error } = await supabase.functions.invoke('sync-expense', {
-      body: { expense_id: expenseId, old_company_id: oldCompanyId },
-    });
+    const { data, error } = await supabase.functions.invoke('sync-expense', { body });
 
     if (error) {
       console.error('Edge function sync-expense error:', error);
@@ -118,4 +113,22 @@ export async function triggerExpenseSync(expenseId: string, oldCompanyId?: strin
     console.error('Failed to trigger expense sync:', err);
     return { success: false, error: err.message };
   }
+}
+
+/**
+ * Trigger sync-expense Supabase Edge Function
+ */
+export async function triggerExpenseSync(expenseId: string, oldCompanyId?: string) {
+  return invokeSyncExpense({ expense_id: expenseId, old_company_id: oldCompanyId });
+}
+
+/**
+ * Remove a deleted expense row from the corresponding Google Sheet
+ */
+export async function triggerExpenseDeleteSync(receiptCode: string, companyId: string) {
+  return invokeSyncExpense({
+    action: 'delete',
+    receipt_code: receiptCode,
+    company_id: companyId,
+  });
 }

@@ -157,11 +157,76 @@ const SHEET_HEADERS = [
   "Last Updated",
 ];
 
+/** Delete all rows matching receiptCode in Column A (descending index order). */
+async function deleteSheetRowsByReceiptCode(
+  sheetId: string,
+  tabName: string,
+  receiptCode: string,
+  accessToken: string
+): Promise<number> {
+  const colARes = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${encodeURIComponent(tabName)}!A:A`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!colARes.ok) {
+    throw new Error(`Failed to read Google Sheet Column A: ${await colARes.text()}`);
+  }
+  const colAData = await colARes.json();
+  const rows: string[][] = colAData.values || [];
+  const matchingIndices: number[] = [];
+  for (let j = 1; j < rows.length; j++) {
+    if (rows[j]?.[0]?.trim() === receiptCode) {
+      matchingIndices.push(j);
+    }
+  }
+  if (matchingIndices.length === 0) return 0;
+
+  const metaRes = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}?fields=sheets.properties`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!metaRes.ok) {
+    throw new Error(`Failed to read Google Sheet metadata: ${await metaRes.text()}`);
+  }
+  const metaData = await metaRes.json();
+  const sheetObj = metaData.sheets?.find((s: any) => s.properties?.title === tabName);
+  const sheetGid = sheetObj?.properties?.sheetId ?? 0;
+
+  matchingIndices.sort((a, b) => b - a);
+  const delRes = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}:batchUpdate`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        requests: matchingIndices.map((rowIdx) => ({
+          deleteDimension: {
+            range: {
+              sheetId: sheetGid,
+              dimension: "ROWS",
+              startIndex: rowIdx,
+              endIndex: rowIdx + 1,
+            },
+          },
+        })),
+      }),
+    }
+  );
+  if (!delRes.ok) {
+    throw new Error(`Failed to delete row from Google Sheet: ${await delRes.text()}`);
+  }
+  return matchingIndices.length;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  let parsedExpenseId: string | undefined;
   try {
     const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
     const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -182,15 +247,54 @@ Deno.serve(async (req: Request) => {
       throw new Error("GOOGLE_SERVICE_ACCOUNT_KEY is not a valid JSON string.");
     }
 
-    const { expense_id, old_company_id } = await req.json();
+    const body = await req.json();
+    const { action, expense_id, old_company_id, receipt_code, company_id } = body;
+    parsedExpenseId = expense_id;
+    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+
+    if (action === "delete") {
+      if (!receipt_code || !company_id) {
+        return new Response(
+          JSON.stringify({ error: "Missing 'receipt_code' or 'company_id' for delete action." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const { data: comp } = await supabase
+        .from("companies")
+        .select("google_sheet_id, sheet_tab_name")
+        .eq("id", company_id)
+        .single();
+
+      let deletedRows = 0;
+      if (comp?.google_sheet_id) {
+        const accessToken = await getGoogleAccessToken(serviceAccount);
+        const tabName = comp.sheet_tab_name || "Expenses";
+        deletedRows = await deleteSheetRowsByReceiptCode(
+          comp.google_sheet_id,
+          tabName,
+          String(receipt_code).trim(),
+          accessToken
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          action: "delete",
+          deleted_receipt_code: receipt_code,
+          deleted_rows: deletedRows,
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
     if (!expense_id) {
       return new Response(JSON.stringify({ error: "Missing 'expense_id' parameter." }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-
-    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
     // 1. Fetch expense with company and profile details
     const { data: expense, error: fetchErr } = await supabase
@@ -478,58 +582,12 @@ Deno.serve(async (req: Request) => {
 
           if (oldComp?.google_sheet_id) {
             const oldTab = oldComp.sheet_tab_name || "Expenses";
-            const oldColARes = await fetch(
-              `https://sheets.googleapis.com/v4/spreadsheets/${oldComp.google_sheet_id}/values/${encodeURIComponent(oldTab)}!A:A`,
-              { headers: { Authorization: `Bearer ${accessToken}` } }
+            await deleteSheetRowsByReceiptCode(
+              oldComp.google_sheet_id,
+              oldTab,
+              expense.receipt_code,
+              accessToken
             );
-            const oldColAData = await oldColARes.json();
-            const oldRows = oldColAData.values || [];
-            let oldRowIdx = -1;
-            for (let j = 0; j < oldRows.length; j++) {
-              if (oldRows[j][0] === expense.receipt_code) {
-                oldRowIdx = j; // 0-based index
-                break;
-              }
-            }
-
-            if (oldRowIdx > 0) {
-              // Get sheetId (numeric tab gid)
-              const metaRes = await fetch(
-                `https://sheets.googleapis.com/v4/spreadsheets/${oldComp.google_sheet_id}`,
-                { headers: { Authorization: `Bearer ${accessToken}` } }
-              );
-              const metaData = await metaRes.json();
-              const sheetObj = metaData.sheets?.find(
-                (s: any) => s.properties?.title === oldTab
-              );
-              const sheetGid = sheetObj?.properties?.sheetId || 0;
-
-              // Delete row from old sheet
-              await fetch(
-                `https://sheets.googleapis.com/v4/spreadsheets/${oldComp.google_sheet_id}:batchUpdate`,
-                {
-                  method: "POST",
-                  headers: {
-                    Authorization: `Bearer ${accessToken}`,
-                    "Content-Type": "application/json",
-                  },
-                  body: JSON.stringify({
-                    requests: [
-                      {
-                        deleteDimension: {
-                          range: {
-                            sheetId: sheetGid,
-                            dimension: "ROWS",
-                            startIndex: oldRowIdx,
-                            endIndex: oldRowIdx + 1,
-                          },
-                        },
-                      },
-                    ],
-                  }),
-                }
-              );
-            }
           }
         } catch (cleanupErr) {
           console.error("Failed to clean up old sheet row:", cleanupErr);
@@ -626,8 +684,7 @@ Deno.serve(async (req: Request) => {
 
     // Record failure in Supabase if possible
     try {
-      const { expense_id } = await req.clone().json();
-      if (expense_id) {
+      if (parsedExpenseId) {
         const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
         const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
         if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
@@ -639,7 +696,7 @@ Deno.serve(async (req: Request) => {
               sync_error: errorMsg,
               updated_at: new Date().toISOString(),
             })
-            .eq("id", expense_id);
+            .eq("id", parsedExpenseId);
         }
       }
     } catch (_) {

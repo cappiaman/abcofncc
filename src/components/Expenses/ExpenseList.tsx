@@ -15,7 +15,7 @@ import {
   PAID_FROM_SOURCES,
   DEFAULT_COMPANIES,
 } from '../../types';
-import { supabase, triggerExpenseSync } from '../../lib/supabase';
+import { supabase, triggerExpenseSync, triggerExpenseDeleteSync } from '../../lib/supabase';
 import { formatINR, formatDate, formatTime12 } from '../../lib/utils';
 import { ExpenseModal } from './ExpenseModal';
 import { ReceiptPreviewModal } from './ReceiptPreviewModal';
@@ -106,6 +106,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
     try {
       const { error } = await supabase.from('expenses').delete().eq('id', expense.id);
       if (error) throw error;
+      if (expense.receipt_code && expense.company_id) {
+        const sheetRes = await triggerExpenseDeleteSync(expense.receipt_code, expense.company_id);
+        if (!sheetRes.success) {
+          console.warn('Deleted from database, but Google Sheet row cleanup failed:', sheetRes.error);
+        }
+      }
       onRefresh();
     } catch (err: any) {
       alert(`Failed to delete: ${err.message}`);
