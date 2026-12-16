@@ -191,7 +191,7 @@ export const ProjectMultiSelect: React.FC<ProjectMultiSelectProps> = ({
             ) : (
               sortedAndFiltered.map((p) => {
                 const isSelected = selectedIds.includes(p.id);
-                const compCode = companyCodeMap.get(p.company_id);
+                const compCode = p.company_id ? companyCodeMap.get(p.company_id) : undefined;
 
                 return (
                   <button
