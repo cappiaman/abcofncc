@@ -152,7 +152,8 @@ export interface Expense {
   receipt_code: string;
   company_id: string;
   user_id: string;
-  project_id?: string;
+  project_id?: string | null;
+  project_ids?: string[];
   expense_date: string; // YYYY-MM-DD
   expense_time: string; // HH:MM:SS or HH:MM
   expense_timestamp: string;
@@ -203,6 +204,7 @@ export interface AIParseResult {
 export interface ExpenseFormData {
   company_id: string;
   project_id?: string;
+  project_ids?: string[];
   expense_date: string;
   expense_time: string;
   category: CategoryType;
@@ -219,6 +221,7 @@ export interface ExpenseFormData {
 export interface ExpenseFilter {
   company_id?: string;
   project_id?: string;
+  project_ids?: string[];
   user_id?: string;
   startDate?: string;
   endDate?: string;

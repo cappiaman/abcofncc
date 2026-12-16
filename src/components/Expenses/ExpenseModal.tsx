@@ -18,6 +18,8 @@ import {
   PaidFromSource,
 } from '../../types';
 import { supabase, triggerExpenseSync } from '../../lib/supabase';
+import { getExpenseProjectIds } from '../../lib/utils';
+import { ProjectMultiSelect } from '../Projects/ProjectMultiSelect';
 import { X, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
 
 interface ExpenseModalProps {
@@ -38,7 +40,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   onSaved,
 }) => {
   const [companyId, setCompanyId] = useState<string>('');
-  const [projectId, setProjectId] = useState<string>('');
+  const [projectIds, setProjectIds] = useState<string[]>([]);
   const [amount, setAmount] = useState<string>('');
   const [expenseDate, setExpenseDate] = useState<string>('');
   const [expenseTime, setExpenseTime] = useState<string>('12:00');
@@ -56,7 +58,7 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   useEffect(() => {
     if (!expense) return;
     setCompanyId(expense.company_id);
-    setProjectId(expense.project_id || '');
+    setProjectIds(getExpenseProjectIds(expense));
     setAmount(expense.amount.toString());
     setExpenseDate(expense.expense_date);
     setExpenseTime(expense.expense_time ? expense.expense_time.substring(0, 5) : '12:00');
@@ -108,7 +110,8 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
         .from('expenses')
         .update({
           company_id: companyId,
-          project_id: projectId || null,
+          project_id: projectIds[0] || null,
+          project_ids: projectIds,
           amount: numAmount,
           expense_date: expenseDate,
           expense_time: expenseTime || '12:00:00',
@@ -196,20 +199,16 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
 
             <div className="min-w-0">
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Assigned Project (Optional)
+                Assigned Projects (Optional)
               </label>
-              <select
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500"
-              >
-                <option value="">No Project (General Operations)</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} {p.code ? `(${p.code})` : ''}
-                  </option>
-                ))}
-              </select>
+              <ProjectMultiSelect
+                projects={projects}
+                selectedIds={projectIds}
+                onChange={setProjectIds}
+                companies={companies}
+                activeCompanyId={companyId}
+                compact
+              />
             </div>
 
             {/* Amount */}

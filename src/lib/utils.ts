@@ -4,9 +4,57 @@
 
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import type { Project } from '../types';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+/** Return deduplicated project IDs for an expense, supporting both project_ids[] and legacy project_id. */
+export function getExpenseProjectIds(expense: {
+  project_id?: string | null;
+  project_ids?: string[] | null;
+}): string[] {
+  const ids = new Set<string>();
+  if (Array.isArray(expense.project_ids)) {
+    expense.project_ids.forEach((id) => {
+      if (typeof id === 'string' && id.trim()) ids.add(id.trim());
+    });
+  }
+  if (typeof expense.project_id === 'string' && expense.project_id.trim()) {
+    ids.add(expense.project_id.trim());
+  }
+  return Array.from(ids);
+}
+
+/** Resolve Project objects linked to an expense against the loaded projects list. */
+export function getExpenseProjects(
+  expense: {
+    project_id?: string | null;
+    project_ids?: string[] | null;
+    project?: Pick<Project, 'name' | 'code'> | Project | null;
+  },
+  allProjects: Project[]
+): Array<Pick<Project, 'id' | 'name' | 'code'>> {
+  const ids = getExpenseProjectIds(expense);
+  if (ids.length === 0) return [];
+
+  const projectMap = new Map(allProjects.map((p) => [p.id, p]));
+  const resolved: Array<Pick<Project, 'id' | 'name' | 'code'>> = [];
+
+  for (const id of ids) {
+    const match = projectMap.get(id);
+    if (match) {
+      resolved.push({ id: match.id, name: match.name, code: match.code });
+    } else if (id === expense.project_id && expense.project) {
+      resolved.push({
+        id,
+        name: expense.project.name,
+        code: expense.project.code,
+      });
+    }
+  }
+  return resolved;
 }
 
 // Format currency as Indian Rupees (INR ₹)

@@ -30,6 +30,7 @@ import {
 } from '../../lib/supabase';
 import { getTodayDateStr, getCurrentTimeStr, formatINR } from '../../lib/utils';
 import { compressReceiptImage } from '../../lib/imageCompression';
+import { ProjectMultiSelect } from '../Projects/ProjectMultiSelect';
 import {
   Sparkles,
   Camera,
@@ -110,7 +111,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
   const [companyId, setCompanyId] = useState<string>(
     defaultCompanyId || effectiveCompanies[0].id
   );
-  const [projectId, setProjectId] = useState<string>('');
+  const [projectIds, setProjectIds] = useState<string[]>([]);
   const [amount, setAmount] = useState<string>('');
   const [expenseDate, setExpenseDate] = useState<string>(getTodayDateStr());
   const [expenseTime, setExpenseTime] = useState<string>(getCurrentTimeStr());
@@ -347,7 +348,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
     setMerchantOrPayee('');
     setDescription('');
     setPaymentId('');
-    setProjectId('');
+    setProjectIds([]);
     setLowConfidenceFields([]);
     setDetectedRemarkNote(null);
     setDetectedAmounts([]);
@@ -536,7 +537,8 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
           receipt_code: receiptCode,
           company_id: finalCompanyId,
           user_id: user.id,
-          project_id: projectId || null,
+          project_id: projectIds[0] || null,
+          project_ids: projectIds,
           expense_date: expenseDate,
           expense_time: expenseTime || '12:00:00',
           expense_timestamp: expenseTimestamp,
@@ -1062,21 +1064,21 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                   <Tag className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-                  <span className="truncate">Assign to Project (Optional)</span>
+                  <span className="truncate">Assign to Projects (Optional)</span>
                 </label>
+                {projectIds.length > 1 && (
+                  <span className="text-[10px] text-purple-300 font-medium shrink-0">
+                    {projectIds.length} projects
+                  </span>
+                )}
               </div>
-              <select
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500"
-              >
-                <option value="">No Project (General Operations)</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} {p.code ? `(${p.code})` : ''}
-                  </option>
-                ))}
-              </select>
+              <ProjectMultiSelect
+                projects={projects}
+                selectedIds={projectIds}
+                onChange={setProjectIds}
+                companies={effectiveCompanies}
+                activeCompanyId={companyId}
+              />
             </div>
           </div>
 

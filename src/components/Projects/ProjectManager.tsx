@@ -13,7 +13,7 @@ import React, { useState, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Project, Company, Expense, ProjectStatus, DEFAULT_COMPANIES } from '../../types';
 import { supabase } from '../../lib/supabase';
-import { formatINR, formatDate } from '../../lib/utils';
+import { formatINR, formatDate, getExpenseProjectIds } from '../../lib/utils';
 import {
   FolderKanban,
   Plus,
@@ -87,13 +87,16 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
-  // Calculate expenses spent per project
+  // Calculate expenses spent per project (multi-project expenses split evenly across linked projects)
   const projectSpending = useMemo(() => {
     const map: Record<string, number> = {};
     expenses.forEach((exp) => {
-      if (exp.project_id) {
-        map[exp.project_id] = (map[exp.project_id] || 0) + Number(exp.amount);
-      }
+      const pids = getExpenseProjectIds(exp);
+      if (pids.length === 0) return;
+      const share = Number(exp.amount) / pids.length;
+      pids.forEach((pid) => {
+        map[pid] = (map[pid] || 0) + share;
+      });
     });
     return map;
   }, [expenses]);

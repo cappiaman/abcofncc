@@ -16,7 +16,13 @@ import {
   DEFAULT_COMPANIES,
 } from '../../types';
 import { supabase, triggerExpenseSync, triggerExpenseDeleteSync } from '../../lib/supabase';
-import { formatINR, formatDate, formatTime12 } from '../../lib/utils';
+import {
+  formatINR,
+  formatDate,
+  formatTime12,
+  getExpenseProjectIds,
+  getExpenseProjects,
+} from '../../lib/utils';
 import { ExpenseModal } from './ExpenseModal';
 import { ReceiptPreviewModal } from './ReceiptPreviewModal';
 import {
@@ -69,6 +75,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
   const [filterCompany, setFilterCompany] = useState<string>(selectedCompanyId || '');
+  const [filterProject, setFilterProject] = useState<string>('');
   const [filterCategory, setFilterCategory] = useState<string>('');
   const [filterPaymentType, setFilterPaymentType] = useState<string>('');
   const [filterPaidFrom, setFilterPaidFrom] = useState<string>('');
@@ -126,7 +133,11 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
     const compFilter = filterCompany || selectedCompanyId;
     if (compFilter && exp.company_id !== compFilter) return false;
 
-    // Search term (Receipt Code, Merchant, Description, Sub-category, Payment ID)
+    // Project (matches any linked project ID)
+    const expProjectIds = getExpenseProjectIds(exp);
+    if (filterProject && !expProjectIds.includes(filterProject)) return false;
+
+    // Search term (Receipt Code, Merchant, Description, Sub-category, Payment ID, Project)
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
       const codeMatch = exp.receipt_code.toLowerCase().includes(term);
@@ -134,7 +145,20 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
       const descMatch = exp.description.toLowerCase().includes(term);
       const subCatMatch = (exp.sub_category || '').toLowerCase().includes(term);
       const paymentIdMatch = (exp.payment_id || '').toLowerCase().includes(term);
-      if (!codeMatch && !merchantMatch && !descMatch && !subCatMatch && !paymentIdMatch) {
+      const linkedProjects = getExpenseProjects(exp, projects);
+      const projectMatch = linkedProjects.some(
+        (p) =>
+          p.name.toLowerCase().includes(term) ||
+          (p.code || '').toLowerCase().includes(term)
+      );
+      if (
+        !codeMatch &&
+        !merchantMatch &&
+        !descMatch &&
+        !subCatMatch &&
+        !paymentIdMatch &&
+        !projectMatch
+      ) {
         return false;
       }
     }
@@ -164,6 +188,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   const clearFilters = () => {
     setSearchTerm('');
     setFilterCompany('');
+    setFilterProject('');
     setFilterCategory('');
     setFilterPaymentType('');
     setFilterPaidFrom('');
@@ -175,6 +200,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   const hasActiveFilters = Boolean(
     searchTerm ||
     filterCompany ||
+    filterProject ||
     filterCategory ||
     filterPaymentType ||
     filterPaidFrom ||
@@ -208,7 +234,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
         </div>
 
         {/* Filter Controls Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 text-xs">
           {/* Company */}
           <div className="min-w-0">
             <label className="block text-[11px] text-slate-400 mb-1 truncate">Company</label>
@@ -221,6 +247,23 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               {companies.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.code} - {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Project */}
+          <div className="min-w-0">
+            <label className="block text-[11px] text-slate-400 mb-1 truncate">Project</label>
+            <select
+              value={filterProject}
+              onChange={(e) => setFilterProject(e.target.value)}
+              className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-white focus:outline-none focus:border-sky-500"
+            >
+              <option value="">All Projects</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} {p.code ? `(${p.code})` : ''}
                 </option>
               ))}
             </select>
@@ -359,6 +402,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               );
               const isOwner = user?.id === exp.user_id;
               const canEdit = isAdmin || isOwner;
+              const linkedProjects = getExpenseProjects(exp, projects);
 
               return (
                 <div
@@ -426,6 +470,14 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                     <span className="px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/60">
                       {exp.paid_from}
                     </span>
+                    {linkedProjects.map((proj) => (
+                      <span
+                        key={proj.id}
+                        className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-300 border border-purple-500/30"
+                      >
+                        {proj.name}
+                      </span>
+                    ))}
                   </div>
 
                   {/* Footer & Actions */}
@@ -526,6 +578,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                     );
                     const isOwner = user?.id === exp.user_id;
                     const canEdit = isAdmin || isOwner;
+                    const linkedProjects = getExpenseProjects(exp, projects);
 
                     return (
                       <tr
@@ -570,6 +623,18 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                           {exp.merchant_or_payee && (
                             <div className="text-[11px] text-slate-400 truncate">
                               To: {exp.merchant_or_payee}
+                            </div>
+                          )}
+                          {linkedProjects.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {linkedProjects.map((proj) => (
+                                <span
+                                  key={proj.id}
+                                  className="px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-300 border border-purple-500/30 text-[10px]"
+                                >
+                                  {proj.name}
+                                </span>
+                              ))}
                             </div>
                           )}
                         </td>

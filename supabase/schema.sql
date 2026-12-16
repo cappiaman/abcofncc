@@ -144,6 +144,7 @@ create table if not exists public.expenses (
     company_id uuid not null references public.companies(id) on delete restrict,
     user_id uuid not null references public.profiles(id) on delete cascade,
     project_id uuid references public.projects(id) on delete set null,
+    project_ids uuid[] not null default '{}'::uuid[],
     expense_date date not null,
     expense_time time not null default '12:00:00',
     expense_timestamp timestamptz not null,
@@ -165,8 +166,9 @@ create table if not exists public.expenses (
     updated_at timestamptz not null default now()
 );
 
--- In case table already exists without project_id, receipt_attachments, or sub_category
+-- In case table already exists without project_id, project_ids, receipt_attachments, or sub_category
 alter table public.expenses add column if not exists project_id uuid references public.projects(id) on delete set null;
+alter table public.expenses add column if not exists project_ids uuid[] not null default '{}'::uuid[];
 alter table public.expenses add column if not exists receipt_attachments jsonb not null default '[]'::jsonb;
 alter table public.expenses add column if not exists sub_category text not null default '';
 
@@ -184,6 +186,7 @@ create table if not exists public.expense_categories (
 -- Fast query indexes
 create index if not exists idx_expenses_company_id on public.expenses(company_id);
 create index if not exists idx_expenses_project_id on public.expenses(project_id);
+create index if not exists idx_expenses_project_ids on public.expenses using gin (project_ids);
 create index if not exists idx_expenses_user_id on public.expenses(user_id);
 create index if not exists idx_expenses_date on public.expenses(expense_date desc);
 create index if not exists idx_expenses_timestamp on public.expenses(expense_timestamp desc);
