@@ -286,6 +286,10 @@ export interface Reimbursement {
   payment_slip_drive_id?: string;
   payment_slip_drive_url?: string;
   status: 'approved' | 'cancelled';
+  revoked_by_user_id?: string | null;
+  revoked_by_name?: string;
+  revoked_at?: string | null;
+  revoke_reason?: string;
   created_at: string;
   updated_at: string;
   company?: Company;

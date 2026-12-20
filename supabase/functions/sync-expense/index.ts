@@ -187,17 +187,19 @@ async function resolveSheetTabAndGid(
   return { tabName, sheetGid };
 }
 
-/** Highlight reimbursed (green) or partially reimbursed (amber) rows in Google Sheets. */
+/** Highlight reimbursed (green), partial (amber), or clear (white) rows in Google Sheets. */
 async function highlightSheetRowsByReceiptCode(
   sheetId: string,
   preferredTab: string,
   greenCodes: string[],
   partialCodes: string[],
-  accessToken: string
+  accessToken: string,
+  clearCodes: string[] = []
 ): Promise<number> {
   const greenSet = new Set(greenCodes.map((c) => c.trim()).filter(Boolean));
   const partialSet = new Set(partialCodes.map((c) => c.trim()).filter(Boolean));
-  if (greenSet.size === 0 && partialSet.size === 0) return 0;
+  const clearSet = new Set(clearCodes.map((c) => c.trim()).filter(Boolean));
+  if (greenSet.size === 0 && partialSet.size === 0 && clearSet.size === 0) return 0;
 
   const { tabName, sheetGid } = await resolveSheetTabAndGid(sheetId, preferredTab, accessToken);
   const colARes = await fetch(
@@ -216,7 +218,14 @@ async function highlightSheetRowsByReceiptCode(
     if (!code) continue;
     const isGreen = greenSet.has(code);
     const isPartial = !isGreen && partialSet.has(code);
-    if (!isGreen && !isPartial) continue;
+    const isClear = !isGreen && !isPartial && clearSet.has(code);
+    if (!isGreen && !isPartial && !isClear) continue;
+
+    const bgColor = isGreen
+      ? { red: 0.80, green: 0.96, blue: 0.84 }
+      : isPartial
+      ? { red: 1.0, green: 0.95, blue: 0.78 }
+      : { red: 1.0, green: 1.0, blue: 1.0 };
 
     requests.push({
       repeatCell: {
@@ -229,9 +238,7 @@ async function highlightSheetRowsByReceiptCode(
         },
         cell: {
           userEnteredFormat: {
-            backgroundColor: isGreen
-              ? { red: 0.80, green: 0.96, blue: 0.84 }
-              : { red: 1.0, green: 0.95, blue: 0.78 },
+            backgroundColor: bgColor,
             textFormat: {
               foregroundColor: { red: 0.06, green: 0.09, blue: 0.16 },
             },
@@ -404,6 +411,7 @@ Deno.serve(async (req: Request) => {
       file_ids,
       green_codes,
       partial_codes,
+      clear_codes,
     } = body;
     parsedExpenseId = expense_id;
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
@@ -431,7 +439,8 @@ Deno.serve(async (req: Request) => {
           comp.sheet_tab_name || "Expenses",
           Array.isArray(green_codes) ? green_codes : [],
           Array.isArray(partial_codes) ? partial_codes : [],
-          accessToken
+          accessToken,
+          Array.isArray(clear_codes) ? clear_codes : []
         );
       }
 

@@ -195,3 +195,17 @@ export async function triggerMarkReimbursedSheetRows(
     partial_codes: partialCodes,
   });
 }
+
+/**
+ * Reset previously highlighted rows back to white when a settlement voucher is revoked
+ */
+export async function triggerUnmarkReimbursedSheetRows(
+  companyId: string,
+  clearCodes: string[]
+) {
+  return invokeSyncExpense({
+    action: 'mark_reimbursed_rows',
+    company_id: companyId,
+    clear_codes: clearCodes,
+  });
+}

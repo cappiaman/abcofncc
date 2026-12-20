@@ -15,6 +15,7 @@ import {
   ExternalLink,
   BadgeIndianRupee,
   FileCheck2,
+  Landmark,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -46,9 +47,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'reimbursement_history' as NavTab,
       label: 'Reimbursement History',
-      description: canManageReimbursements ? 'Settled Vouchers & Slips' : 'My Payouts & CA PDFs',
+      description: canManageReimbursements ? 'Settled & Revoked Slips' : 'My Payouts & CA PDFs',
       icon: FileCheck2,
     },
+    ...(canManageReimbursements
+      ? [
+          {
+            id: 'ca_panel' as NavTab,
+            label: 'CA & Govt Reports',
+            description: 'ITR, Tally, 40A(3) & CA PDFs',
+            icon: Landmark,
+          },
+        ]
+      : []),
     { id: 'projects' as NavTab, label: 'Projects', description: 'Clients, Budgets & Spending', icon: FolderKanban },
     { id: 'summary' as NavTab, label: 'Summary & Reports', description: 'Reimbursements & Breakdown', icon: BarChart3 },
     ...(isAdmin

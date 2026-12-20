@@ -28,6 +28,7 @@ interface SummaryDashboardProps {
   canManageReimbursements?: boolean;
   onOpenReimbursements?: () => void;
   onOpenReimbursementHistory?: () => void;
+  onOpenCaPanel?: () => void;
 }
 
 export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
@@ -37,6 +38,7 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
   canManageReimbursements = false,
   onOpenReimbursements,
   onOpenReimbursementHistory,
+  onOpenCaPanel,
 }) => {
   // Period filter: 'this-month' | 'last-month' | 'all' | 'custom'
   const [period, setPeriod] = useState<'this-month' | 'last-month' | 'all' | 'custom'>('this-month');
@@ -310,6 +312,15 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canManageReimbursements && onOpenCaPanel && (
+            <button
+              type="button"
+              onClick={onOpenCaPanel}
+              className="py-2 px-3.5 rounded-xl bg-black hover:bg-slate-800 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center gap-2 transition-colors"
+            >
+              CA &amp; Govt Reports →
+            </button>
+          )}
           {onOpenReimbursementHistory && (
             <button
               type="button"

@@ -16,6 +16,7 @@ import { ProjectManager } from './components/Projects/ProjectManager';
 import { SummaryDashboard } from './components/Summary/SummaryDashboard';
 import { ReimbursementPanel } from './components/Reimbursements/ReimbursementPanel';
 import { ReimbursementHistory } from './components/Reimbursements/ReimbursementHistory';
+import { CAPanel } from './components/CA/CAPanel';
 import { ExpenseClarificationModal } from './components/Expenses/ExpenseClarificationModal';
 import { AdminPanel, AdminSubTab } from './components/Admin/AdminPanel';
 import {
@@ -41,6 +42,16 @@ const MainContent: React.FC = () => {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [activeTab]);
+
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('expensetracker_theme') === 'daylight') {
+        document.documentElement.classList.add('daylight');
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>(DEFAULT_COMPANIES[0].id);
   const [companies, setCompanies] = useState<Company[]>(DEFAULT_COMPANIES);
   const [categories, setCategories] = useState<ExpenseCategoryConfig[]>(DEFAULT_EXPENSE_CATEGORIES);
@@ -500,9 +511,31 @@ const MainContent: React.FC = () => {
           reimbursements={reimbursements}
           companies={companies}
           selectedCompanyId={selectedCompanyId}
+          onRefresh={() => {
+            loadExpenses();
+            loadReimbursements();
+            loadNotifications();
+          }}
           onBackToPayouts={
             canManageReimbursements ? () => setActiveTab('reimbursements') : undefined
           }
+          onOpenIntegrationsSetup={
+            isAdmin
+              ? () => {
+                  setAdminInitialSubTab('integrations');
+                  setActiveTab('admin');
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {activeTab === 'ca_panel' && canManageReimbursements && (
+        <CAPanel
+          expenses={expenses}
+          reimbursements={reimbursements}
+          companies={companies}
+          selectedCompanyId={selectedCompanyId}
           onOpenIntegrationsSetup={
             isAdmin
               ? () => {
@@ -532,6 +565,7 @@ const MainContent: React.FC = () => {
           canManageReimbursements={canManageReimbursements}
           onOpenReimbursements={() => setActiveTab('reimbursements')}
           onOpenReimbursementHistory={() => setActiveTab('reimbursement_history')}
+          onOpenCaPanel={() => setActiveTab('ca_panel')}
         />
       )}
 

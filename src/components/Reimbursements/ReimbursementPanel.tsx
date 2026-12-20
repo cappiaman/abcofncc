@@ -35,6 +35,7 @@ import {
 } from '../../lib/reimbursementPdf';
 import { ExpenseClarificationModal } from '../Expenses/ExpenseClarificationModal';
 import { SendVoucherModal } from './SendVoucherModal';
+import { RevokeVoucherModal } from './RevokeVoucherModal';
 import {
   BadgeIndianRupee,
   Building2,
@@ -55,6 +56,7 @@ import {
   MessageSquareWarning,
   Paperclip,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldCheck,
   Sparkles,
@@ -200,6 +202,10 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     linkedExpenses: Expense[];
     channel: 'outlook' | 'whatsapp';
     target: 'ca' | 'worker';
+  } | null>(null);
+  const [revokingState, setRevokingState] = useState<{
+    reimbursement: Reimbursement;
+    linkedExpenses: Expense[];
   } | null>(null);
 
   useEffect(() => {
@@ -744,32 +750,6 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     }
   };
 
-  const buildShareText = (rmb: Reimbursement, linkedExpenses: Expense[]) => {
-    const comp = effectiveCompanies.find((c) => c.id === rmb.company_id);
-    const dates = linkedExpenses.map((e) => e.expense_date).filter(Boolean).sort();
-    const period =
-      dates.length > 0
-        ? `${formatDate(dates[0])} to ${formatDate(dates[dates.length - 1])}`
-        : formatDate(rmb.payment_date);
-    const lines = linkedExpenses
-      .map(
-        (e, i) =>
-          `${i + 1}. ${e.receipt_code} (${formatDate(e.expense_date)}, ${e.payment_type}): ${formatINR(
-            e.amount
-          )} - ${e.description}`
-      )
-      .join('\n');
-    return `${comp?.name || 'Company'} — Reimbursement Voucher ${rmb.voucher_code}\nPeriod: ${period}\nPaid To: ${
-      rmb.recipient_name
-    }\nAmount Paid: ${formatINR(rmb.total_amount)}\nPayout Date: ${formatDate(
-      rmb.payment_date
-    )} | Mode: ${rmb.payment_method}${
-      rmb.payment_reference ? ` | Ref: ${rmb.payment_reference}` : ''
-    }\n\nSettled Expenses:\n${lines}${
-      rmb.payment_slip_drive_url ? `\n\nPayout Slip (Drive): ${rmb.payment_slip_drive_url}` : ''
-    }\n\n(Attach downloaded PDF: ${rmb.voucher_code}.pdf)`;
-  };
-
   const stageTotalAmount = peopleInStage.reduce((s, p) => s + p.total, 0);
 
   return (
@@ -856,7 +836,6 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
       {/* Just-Settled Success Banner */}
       {lastSettled && (() => {
         const compObj = effectiveCompanies.find((c) => c.id === lastSettled.reimbursement.company_id);
-        const shareBody = buildShareText(lastSettled.reimbursement, lastSettled.expenses);
         return (
           <div className="fyn-blue-panel rounded-2xl p-4 sm:p-5 border-emerald-500/40 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1701,19 +1680,34 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                   (e) => e.reimbursement_id === rmb.id || rmbIdSet.has(e.id)
                 );
                 const comp = effectiveCompanies.find((c) => c.id === rmb.company_id);
-                const shareBody = buildShareText(rmb, linkedExpenses);
+                const isRevoked = rmb.status === 'cancelled';
 
                 return (
-                  <div key={rmb.id} className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+                  <div
+                    key={rmb.id}
+                    className={`fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3 ${
+                      isRevoked ? 'border-rose-500/40 opacity-85' : ''
+                    }`}
+                  >
                     <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-xs font-bold text-sky-400">
+                          <span
+                            className={`font-mono text-xs font-bold ${
+                              isRevoked ? 'text-rose-400 line-through' : 'text-sky-400'
+                            }`}
+                          >
                             {rmb.voucher_code}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                            SETTLED • SHEET GREEN
-                          </span>
+                          {isRevoked ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                              REVOKED • REVERSED
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                              SETTLED • SHEET GREEN
+                            </span>
+                          )}
                           {comp && (
                             <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
                               <Building2 className="w-3 h-3" />
@@ -1722,7 +1716,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                           )}
                         </div>
                         <div className="text-sm font-bold text-white">
-                          Paid {formatINR(rmb.total_amount)} to {rmb.recipient_name}{' '}
+                          {isRevoked ? 'Revoked Payout ' : 'Paid '}
+                          {formatINR(rmb.total_amount)} to {rmb.recipient_name}{' '}
                           <span className="text-xs font-normal text-slate-400">
                             ({rmb.recipient_role_label})
                           </span>
@@ -1741,6 +1736,14 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                           )}
                           <span>• Approved by {rmb.approved_by_name}</span>
                         </div>
+                        {isRevoked && (
+                          <div className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1.5 mt-1">
+                            <strong>Revoked</strong>
+                            {rmb.revoked_by_name ? ` by ${rmb.revoked_by_name}` : ''}
+                            {rmb.revoked_at ? ` on ${formatDate(rmb.revoked_at.slice(0, 10))}` : ''}
+                            {rmb.revoke_reason ? ` — Reason: ${rmb.revoke_reason}` : ''}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -1830,6 +1833,19 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                           <MessageSquare className="w-3.5 h-3.5" />
                           <span>WhatsApp PDF</span>
                         </button>
+
+                        {!isRevoked && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevokingState({ reimbursement: rmb, linkedExpenses })
+                            }
+                            className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs font-semibold text-rose-300 inline-flex items-center gap-1.5"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Revoke</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -1933,7 +1949,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
               </div>
             )}
 
-            <div className="flex-1 overflow-auto p-4 bg-black flex items-center justify-center min-h-[280px] relative">
+            <div className="flex-1 overflow-auto p-4 bg-black keep-dark flex items-center justify-center min-h-[280px] relative">
               {(() => {
                 const current = galleryState.items[galleryState.index];
                 const imgUrl = current
@@ -2049,6 +2065,17 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           onOpenIntegrationsSetup={onOpenIntegrationsSetup}
         />
       )}
+
+      {/* Revoke / Reversal Modal */}
+      <RevokeVoucherModal
+        reimbursement={revokingState?.reimbursement || null}
+        linkedExpenses={revokingState?.linkedExpenses || []}
+        onClose={() => setRevokingState(null)}
+        onRevoked={() => {
+          setLastSettled(null);
+          onRefresh();
+        }}
+      />
     </div>
   );
 };

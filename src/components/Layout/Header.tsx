@@ -18,6 +18,8 @@ import {
   Bell,
   CheckCheck,
   FileDown,
+  Sun,
+  Moon,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -48,8 +50,24 @@ export const Header: React.FC<HeaderProps> = ({
   const { profile, signOut, isAdmin, isSecondaryAdmin } = useAuth();
   const [isSheetMenuOpen, setIsSheetMenuOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [isDaylight, setIsDaylight] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('expensetracker_theme') === 'daylight';
+    } catch {
+      return false;
+    }
+  });
   const sheetMenuRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('daylight', isDaylight);
+    try {
+      localStorage.setItem('expensetracker_theme', isDaylight ? 'daylight' : 'dark');
+    } catch {
+      // ignore storage failure
+    }
+  }, [isDaylight]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -113,6 +131,27 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Daylight / Dark Mode Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsDaylight((prev) => !prev)}
+            aria-label={isDaylight ? 'Switch to Dark Mode' : 'Switch to Daylight Mode'}
+            title={isDaylight ? 'Switch to Dark Mode' : 'Switch to Daylight Mode'}
+            className="px-2 sm:px-2.5 py-1.5 rounded-xl border border-slate-800 bg-black/80 hover:border-sky-400 text-slate-200 inline-flex items-center gap-1.5 text-xs font-semibold transition-all"
+          >
+            {isDaylight ? (
+              <>
+                <Moon className="w-3.5 h-3.5 text-sky-400" />
+                <span className="hidden sm:inline">Night</span>
+              </>
+            ) : (
+              <>
+                <Sun className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline">Daylight</span>
+              </>
+            )}
+          </button>
+
           {/* Notification Bell */}
           <div className="relative" ref={notifRef}>
             <button

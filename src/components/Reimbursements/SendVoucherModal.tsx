@@ -18,7 +18,11 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { Company, CommsIntegrationStatus, Expense, Reimbursement } from '../../types';
-import { buildReimbursementPdf, BuiltReimbursementPdf } from '../../lib/reimbursementPdf';
+import {
+  buildReimbursementPdf,
+  BuiltReimbursementPdf,
+  getDigitalSignatureEmailFooter,
+} from '../../lib/reimbursementPdf';
 import {
   fetchCommsStatus,
   sendOutlookWithPdf,
@@ -110,6 +114,13 @@ export const SendVoucherModal: React.FC<SendVoucherModalProps> = ({
       '',
       'Regards,',
       reimbursement.approved_by_name || 'Accounts Team',
+      '',
+      getDigitalSignatureEmailFooter({
+        signerName: reimbursement.approved_by_name || 'Authorised Signatory',
+        companyName: company?.name || 'Ulpala Solution Pvt Ltd',
+        documentRef: reimbursement.voucher_code,
+        issueDate: formatDate(reimbursement.payment_date),
+      }),
     ];
     setMessageText(lines.join('\n'));
 

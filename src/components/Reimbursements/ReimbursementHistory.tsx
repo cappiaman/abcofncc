@@ -20,6 +20,7 @@ import {
   MessageSquare,
   Paperclip,
   RefreshCw,
+  RotateCcw,
   Search,
   User,
 } from 'lucide-react';
@@ -30,12 +31,14 @@ import { generateReimbursementPdf, getExpenseAttachments } from '../../lib/reimb
 import { formatDate, formatINR } from '../../lib/utils';
 import { ReceiptPreviewModal } from '../Expenses/ReceiptPreviewModal';
 import { SendVoucherModal } from './SendVoucherModal';
+import { RevokeVoucherModal } from './RevokeVoucherModal';
 
 interface ReimbursementHistoryProps {
   expenses: Expense[];
   reimbursements: Reimbursement[];
   companies: Company[];
   selectedCompanyId?: string;
+  onRefresh?: () => void;
   onBackToPayouts?: () => void;
   onOpenIntegrationsSetup?: () => void;
 }
@@ -45,6 +48,7 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
   reimbursements,
   companies,
   selectedCompanyId,
+  onRefresh,
   onBackToPayouts,
   onOpenIntegrationsSetup,
 }) => {
@@ -71,6 +75,10 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
     linkedExpenses: Expense[];
     channel: 'outlook' | 'whatsapp';
     target: 'ca' | 'worker';
+  } | null>(null);
+  const [revokingState, setRevokingState] = useState<{
+    reimbursement: Reimbursement;
+    linkedExpenses: Expense[];
   } | null>(null);
 
   useEffect(() => {
@@ -178,8 +186,10 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
     return Array.from(names).sort();
   }, [reimbursements]);
 
-  const totalSettledAmount = visibleReimbursements.reduce((s, r) => s + Number(r.total_amount), 0);
-  const totalSettledTxns = visibleReimbursements.reduce((s, r) => s + Number(r.expense_count || 0), 0);
+  const activeVouchers = visibleReimbursements.filter((r) => r.status !== 'cancelled');
+  const revokedVouchers = visibleReimbursements.filter((r) => r.status === 'cancelled');
+  const totalSettledAmount = activeVouchers.reduce((s, r) => s + Number(r.total_amount), 0);
+  const totalSettledTxns = activeVouchers.reduce((s, r) => s + Number(r.expense_count || 0), 0);
 
   const handleDownloadPdf = async (rmb: Reimbursement, linkedExpenses: Expense[]) => {
     setGeneratingPdfId(rmb.id);
@@ -396,18 +406,34 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
             const recipientProfile = rmb.recipient_user_id
               ? profileByUserId.get(rmb.recipient_user_id)
               : undefined;
+            const isRevoked = rmb.status === 'cancelled';
 
             return (
-              <div key={rmb.id} className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+              <div
+                key={rmb.id}
+                className={`fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3 ${
+                  isRevoked ? 'border-rose-500/40 opacity-90' : ''
+                }`}
+              >
                 <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-3">
                   <div className="space-y-1.5 min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-xs font-bold text-sky-400">
+                      <span
+                        className={`font-mono text-xs font-bold ${
+                          isRevoked ? 'text-rose-400 line-through' : 'text-sky-400'
+                        }`}
+                      >
                         {rmb.voucher_code}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                        SETTLED • SHEET GREEN
-                      </span>
+                      {isRevoked ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                          REVOKED • REVERSED ({revokedVouchers.length > 0 ? 'AUDIT TRAIL' : ''})
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                          SETTLED • SHEET GREEN
+                        </span>
+                      )}
                       {comp && (
                         <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
                           <Building2 className="w-3 h-3" />
@@ -420,7 +446,8 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
                     </div>
 
                     <div className="text-sm sm:text-base font-bold text-white">
-                      Paid {formatINR(rmb.total_amount)} to {rmb.recipient_name}{' '}
+                      {isRevoked ? 'Revoked Payout ' : 'Paid '}
+                      {formatINR(rmb.total_amount)} to {rmb.recipient_name}{' '}
                       <span className="text-xs font-normal text-slate-400">
                         ({rmb.recipient_role_label})
                       </span>
@@ -438,6 +465,15 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
                       )}
                       <span>• Approved by {rmb.approved_by_name}</span>
                     </div>
+
+                    {isRevoked && (
+                      <div className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1.5 mt-1">
+                        <strong>Revoked</strong>
+                        {rmb.revoked_by_name ? ` by ${rmb.revoked_by_name}` : ''}
+                        {rmb.revoked_at ? ` on ${formatDate(rmb.revoked_at.slice(0, 10))}` : ''}
+                        {rmb.revoke_reason ? ` — Reason: ${rmb.revoke_reason}` : ''}
+                      </div>
+                    )}
                   </div>
 
                   {/* Actions */}
@@ -515,6 +551,19 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
                           <MessageSquare className="w-3.5 h-3.5" />
                           <span>WhatsApp PDF</span>
                         </button>
+
+                        {!isRevoked && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevokingState({ reimbursement: rmb, linkedExpenses })
+                            }
+                            className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs font-semibold text-rose-300 inline-flex items-center gap-1.5"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Revoke</span>
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -594,6 +643,16 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
           onOpenIntegrationsSetup={onOpenIntegrationsSetup}
         />
       )}
+
+      {/* Revoke Voucher Modal */}
+      <RevokeVoucherModal
+        reimbursement={revokingState?.reimbursement || null}
+        linkedExpenses={revokingState?.linkedExpenses || []}
+        onClose={() => setRevokingState(null)}
+        onRevoked={() => {
+          onRefresh?.();
+        }}
+      />
     </div>
   );
 };

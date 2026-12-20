@@ -10,6 +10,19 @@
   --fyn-glass-border: rgba(255, 255, 255, 0.12);
   --fyn-blue-border: rgba(56, 189, 248, 0.36);
   --fyn-blue-glow: 0 0 22px rgba(56, 189, 248, 0.18);
+  color-scheme: dark;
+}
+
+html.daylight {
+  --fyn-bg-primary: #f1f5f9;
+  --fyn-bg-surface: #ffffff;
+  --fyn-bg-elevated: #f8fafc;
+  --fyn-glass-bg: rgba(255, 255, 255, 0.94);
+  --fyn-glass-border: rgba(15, 23, 42, 0.1);
+  --fyn-blue-border: rgba(2, 132, 199, 0.32);
+  --fyn-blue-glow: 0 8px 24px rgba(2, 132, 199, 0.12);
+  background-color: #f1f5f9 !important;
+  color-scheme: light;
 }
 
 @layer base {
@@ -27,6 +40,15 @@
       radial-gradient(ellipse 75% 42% at 50% -8%, rgba(14, 165, 233, 0.16), transparent 68%),
       radial-gradient(ellipse 50% 30% at 88% 12%, rgba(37, 99, 235, 0.1), transparent 60%);
     background-attachment: fixed;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  html.daylight body {
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+    background-image:
+      radial-gradient(ellipse 75% 42% at 50% -8%, rgba(14, 165, 233, 0.13), transparent 68%),
+      radial-gradient(ellipse 50% 30% at 88% 12%, rgba(37, 99, 235, 0.08), transparent 60%);
   }
 
   h1, h2, h3, h4 {
@@ -88,6 +110,138 @@
     background-color: #38bdf8;
     box-shadow: 0 0 10px rgba(56, 189, 248, 0.85), 0 0 20px rgba(14, 165, 233, 0.45);
   }
+}
+
+/* ============================================================================
+   DAYLIGHT THEME OVERRIDES (Crisp Pearl White + Sky Blue Accents, AAA Contrast)
+   ============================================================================ */
+html.daylight .fyn-glass-card {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-color: rgba(15, 23, 42, 0.1) !important;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06), inset 0 1px 0 #ffffff !important;
+}
+
+html.daylight .fyn-blue-panel {
+  background: linear-gradient(145deg, #ffffff, #eff6ff) !important;
+  border-color: rgba(2, 132, 199, 0.28) !important;
+  box-shadow: 0 8px 24px rgba(2, 132, 199, 0.08), inset 0 1px 0 #ffffff !important;
+}
+
+html.daylight .fyn-pill-active {
+  background: rgba(2, 132, 199, 0.12) !important;
+  color: #0369a1 !important;
+  border-color: rgba(2, 132, 199, 0.45) !important;
+  box-shadow: 0 2px 10px rgba(2, 132, 199, 0.12) !important;
+}
+
+html.daylight header,
+html.daylight aside,
+html.daylight nav.fixed {
+  background-color: rgba(255, 255, 255, 0.94) !important;
+  border-color: #e2e8f0 !important;
+}
+
+/* Neutral Dark Surface Remapping (Preserving Modal Scrims & .keep-dark Photo Stage) */
+html.daylight [class*="bg-slate-950"]:not(.keep-dark) {
+  background-color: #f8fafc !important;
+}
+html.daylight [class*="bg-slate-900"]:not(.keep-dark) {
+  background-color: #ffffff !important;
+}
+html.daylight [class*="bg-slate-800"]:not(.keep-dark) {
+  background-color: #f1f5f9 !important;
+}
+html.daylight .bg-black:not(.keep-dark):not(.fixed),
+html.daylight [class*="bg-black/"]:not(.keep-dark):not(.fixed) {
+  background-color: #f8fafc !important;
+}
+
+html.daylight [class*="border-slate-800"],
+html.daylight [class*="border-slate-700"] {
+  border-color: #cbd5e1 !important;
+}
+
+/* Inputs, Selects & Textareas */
+html.daylight input:not([type="checkbox"]):not([type="radio"]),
+html.daylight select,
+html.daylight textarea {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+html.daylight input::placeholder,
+html.daylight textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* Crisp Dark Ink Typography on Light Cards */
+html.daylight .text-white:not(.fyn-btn-primary):not(.bg-sky-600):not(.bg-emerald-600):not(.bg-rose-600):not(.bg-blue-600) {
+  color: #0f172a !important;
+}
+html.daylight .fyn-btn-primary,
+html.daylight .fyn-btn-primary *,
+html.daylight .bg-sky-600,
+html.daylight .bg-sky-600 *,
+html.daylight .bg-emerald-600,
+html.daylight .bg-emerald-600 *,
+html.daylight .bg-rose-600,
+html.daylight .bg-rose-600 *,
+html.daylight .bg-blue-600,
+html.daylight .bg-blue-600 *,
+html.daylight .keep-dark .text-white {
+  color: #ffffff !important;
+}
+
+html.daylight .text-slate-100,
+html.daylight .text-slate-200 {
+  color: #1e293b !important;
+}
+html.daylight .text-slate-300 {
+  color: #334155 !important;
+}
+html.daylight .text-slate-400 {
+  color: #475569 !important;
+}
+html.daylight .text-slate-500 {
+  color: #64748b !important;
+}
+
+html.daylight .hover\:text-white:hover {
+  color: #0f172a !important;
+}
+html.daylight .hover\:bg-slate-800\/40:hover,
+html.daylight .hover\:bg-slate-800\/30:hover,
+html.daylight .hover\:bg-slate-800\/70:hover,
+html.daylight .hover\:bg-slate-700:hover {
+  background-color: #e2e8f0 !important;
+}
+
+/* Readable Saturated Accent Inks on Light Surfaces */
+html.daylight .text-sky-200,
+html.daylight .text-sky-300,
+html.daylight .text-sky-400 {
+  color: #0369a1 !important;
+}
+html.daylight .text-emerald-200,
+html.daylight .text-emerald-300,
+html.daylight .text-emerald-400 {
+  color: #047857 !important;
+}
+html.daylight .text-amber-200,
+html.daylight .text-amber-300,
+html.daylight .text-amber-400 {
+  color: #b45309 !important;
+}
+html.daylight .text-rose-200,
+html.daylight .text-rose-300,
+html.daylight .text-rose-400 {
+  color: #be123c !important;
+}
+html.daylight .text-cyan-300 {
+  color: #0e7490 !important;
+}
+html.daylight .text-purple-300 {
+  color: #7e22ce !important;
 }
 
 /* Safe area padding for iPhone notch / Dynamic Island and Home Indicator */

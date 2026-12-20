@@ -4,13 +4,14 @@
 
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { PlusCircle, History, FolderKanban, BarChart3, Shield, BadgeIndianRupee } from 'lucide-react';
+import { PlusCircle, History, FolderKanban, BarChart3, Shield, BadgeIndianRupee, Landmark } from 'lucide-react';
 
 export type NavTab =
   | 'log'
   | 'history'
   | 'reimbursements'
   | 'reimbursement_history'
+  | 'ca_panel'
   | 'projects'
   | 'summary'
   | 'admin';
@@ -34,7 +35,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     ...(canManageReimbursements
       ? [{ id: 'reimbursements' as NavTab, label: 'Payouts', icon: BadgeIndianRupee }]
       : [{ id: 'reimbursement_history' as NavTab, label: 'Payouts', icon: BadgeIndianRupee }]),
-    { id: 'projects' as NavTab, label: 'Projects', icon: FolderKanban },
+    ...(canManageReimbursements
+      ? [{ id: 'ca_panel' as NavTab, label: 'CA / Tax', icon: Landmark }]
+      : [{ id: 'projects' as NavTab, label: 'Projects', icon: FolderKanban }]),
     { id: 'summary' as NavTab, label: 'Summary', icon: BarChart3 },
     ...(isAdmin ? [{ id: 'admin' as NavTab, label: 'Admin', icon: Shield }] : []),
   ];

@@ -150,7 +150,7 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
         )}
 
         {/* Scrollable Main Image Display */}
-        <div className="flex-1 overflow-auto p-3 sm:p-5 bg-black flex items-center justify-center min-h-[300px]">
+        <div className="flex-1 overflow-auto p-3 sm:p-5 bg-black keep-dark flex items-center justify-center min-h-[300px]">
           {displayUrl ? (
             <img
               src={displayUrl}

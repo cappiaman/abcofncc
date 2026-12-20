@@ -30,7 +30,7 @@ export function getExpenseAttachments(expense: Expense): ReceiptAttachment[] {
   return [];
 }
 
-function formatPdfINR(amount: number | string | null | undefined): string {
+export function formatPdfINR(amount: number | string | null | undefined): string {
   const num = Number(amount || 0);
   return `Rs. ${num.toLocaleString('en-IN', {
     minimumFractionDigits: 2,
@@ -76,7 +76,7 @@ async function normalizeDataUrlToJpeg(
   });
 }
 
-async function fetchUrlAsJpeg(
+export async function fetchUrlAsJpeg(
   url: string,
   maxDim = 1300
 ): Promise<{ dataUrl: string; width: number; height: number } | null> {
@@ -101,7 +101,7 @@ async function fetchUrlAsJpeg(
   }
 }
 
-interface CompanyBranding {
+export interface CompanyBranding {
   letterheadUrl: string;
   logoUrl: string;
   sigAmanUrl: string;
@@ -111,7 +111,7 @@ interface CompanyBranding {
   useAbcStyle: boolean;
 }
 
-function resolveCompanyBranding(company?: Company): CompanyBranding {
+export function resolveCompanyBranding(company?: Company): CompanyBranding {
   const name = (company?.name || '').toLowerCase();
   const code = (company?.code || '').toUpperCase();
   const isAbc = name.includes('abc') || code === 'ABC';
@@ -150,6 +150,24 @@ export interface BuiltReimbursementPdf {
   fileName: string;
   blob: Blob;
   base64: string;
+}
+
+export function getDigitalSignatureEmailFooter(params: {
+  signerName: string;
+  companyName: string;
+  documentRef: string;
+  issueDate: string;
+}): string {
+  const istNow = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+  return [
+    '----------------------------------------------------------------------',
+    'DIGITALLY SIGNED & AUTHORISED ELECTRONIC VOUCHER (IT ACT, 2000 u/s 3A/5)',
+    `Authorised Signatory : ${params.signerName} (${params.companyName})`,
+    `Document Reference   : ${params.documentRef}`,
+    `Issue / Settlement   : ${params.issueDate} | Auth Timestamp: ${istNow} IST`,
+    '----------------------------------------------------------------------',
+    `STATUTORY UNDERTAKING & TERMS: All expenses attached were incurred wholly and exclusively for official business of ${params.companyName} (Sec. 37(1), Income Tax Act, 1961), verified against original receipts, and settled without duplication. Electronic records are preserved for MCA & tax audit compliance. Confidential: intended solely for the addressee / Chartered Accountant.`,
+  ].join('\n');
 }
 
 export async function buildReimbursementPdf({
@@ -281,30 +299,43 @@ export async function buildReimbursementPdf({
   paintLetterheadOnCurrentPage();
 
   let cursorY = topY;
-  doc.setFillColor(15, 23, 42);
+  const isRevoked = reimbursement.status === 'cancelled';
+  if (isRevoked) {
+    doc.setFillColor(159, 18, 57);
+  } else {
+    doc.setFillColor(15, 23, 42);
+  }
   doc.roundedRect(margin, cursorY, contentWidth, 17, 2, 2, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('REIMBURSEMENT SETTLEMENT SUMMARY', margin + 4, cursorY + 6.8);
+  doc.text(
+    isRevoked ? 'REIMBURSEMENT VOUCHER [REVOKED / CANCELLED]' : 'REIMBURSEMENT SETTLEMENT SUMMARY',
+    margin + 4,
+    cursorY + 6.8
+  );
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.1);
-  doc.setTextColor(186, 230, 253);
+  doc.setTextColor(isRevoked ? 254 : 186, isRevoked ? 205 : 230, isRevoked ? 211 : 253);
   doc.text(
-    `Voucher: ${reimbursement.voucher_code}   |   Period: ${periodLabel}`,
+    `Voucher: ${reimbursement.voucher_code}   |   Period: ${periodLabel}   |   Dated: ${formatDate(
+      reimbursement.payment_date
+    )}`,
     margin + 4,
     cursorY + 12.8
   );
 
   // Right Total Pill
-  doc.setFillColor(2, 132, 199);
+  doc.setFillColor(isRevoked ? 225 : 2, isRevoked ? 29 : 132, isRevoked ? 72 : 199);
   doc.roundedRect(pageWidth - margin - 46, cursorY + 2.2, 43, 12.5, 1.5, 1.5, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.5);
   doc.setTextColor(224, 242, 254);
-  doc.text('TOTAL SETTLED', pageWidth - margin - 24.5, cursorY + 6.2, { align: 'center' });
+  doc.text(isRevoked ? 'REVOKED AMOUNT' : 'TOTAL SETTLED', pageWidth - margin - 24.5, cursorY + 6.2, {
+    align: 'center',
+  });
   doc.setFontSize(10);
   doc.setTextColor(255, 255, 255);
   doc.text(formatPdfINR(reimbursement.total_amount), pageWidth - margin - 24.5, cursorY + 12, {
@@ -485,11 +516,80 @@ export async function buildReimbursementPdf({
   }
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.8);
-  doc.setTextColor(100, 116, 139);
-  doc.text(`Verified by: ${reimbursement.approved_by_name}`, rightBoxX + rightBoxW / 2, cursorY + 54, {
-    align: 'center',
-  });
+  doc.setFontSize(6.6);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Verified by: ${reimbursement.approved_by_name}  |  Date: ${formatDate(
+      reimbursement.payment_date
+    )}`,
+    rightBoxX + rightBoxW / 2,
+    cursorY + 53,
+    { align: 'center' }
+  );
+  doc.setFontSize(6);
+  doc.setTextColor(2, 132, 199);
+  doc.text(
+    `Digital Auth ID: ${reimbursement.id.slice(0, 12).toUpperCase()} (IT Act 2000)`,
+    rightBoxX + rightBoxW / 2,
+    cursorY + 57,
+    { align: 'center' }
+  );
+
+  // Legal Declaration, Tax Undertaking & Terms & Conditions Box on Page 1
+  const legalBoxY = Math.min(cursorY + 62, maxBodyY - 46);
+  const legalBoxH = Math.max(32, maxBodyY - legalBoxY - 3);
+  if (legalBoxH >= 28) {
+    doc.setDrawColor(203, 213, 225);
+    doc.setFillColor(248, 250, 252);
+    doc.roundedRect(margin, legalBoxY, contentWidth, legalBoxH, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      'DECLARATION, STATUTORY COMPLIANCE (INDIA) & TERMS & CONDITIONS',
+      margin + 3.5,
+      legalBoxY + 5
+    );
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.6);
+    doc.setTextColor(71, 85, 105);
+    const legalParagraphs = [
+      `1. Business Purpose (Sec. 37(1), Income Tax Act, 1961): I/We hereby certify that every expenditure included in Voucher ${reimbursement.voucher_code} (Dated: ${formatDate(
+        reimbursement.payment_date
+      )}) was incurred wholly and exclusively for official business operations of ${
+        company?.name || 'the Company'
+      } and no duplicate claim has been submitted.`,
+      `2. Verification, Cash Compliance (Sec. 40A(3)) & Digital Signature: All supporting bills/UPI proofs are digitally archived in Company Google Drive. Electronically authorised by ${
+        reimbursement.approved_by_name
+      } on ${formatDate(
+        reimbursement.payment_date
+      )} under Sections 3A & 5 of the Information Technology Act, 2000 (Ref: ${reimbursement.id
+        .slice(0, 12)
+        .toUpperCase()}).`,
+      `3. Terms & Conditions: Settlement by ${reimbursement.payment_method}${
+        reimbursement.payment_reference ? ` (UTR/Ref: ${reimbursement.payment_reference})` : ''
+      } is subject to statutory & Chartered Accountant audit. Any disallowed/revoked claim remains recoverable or adjustable by the Company. Jurisdiction: New Delhi.`,
+      ...(isRevoked
+        ? [
+            `4. REVOCATION NOTICE: This voucher was REVOKED by ${
+              reimbursement.revoked_by_name || 'Admin'
+            } (${
+              reimbursement.revoke_reason || 'Reversal'
+            }) and stands VOID for reimbursement or tax deduction.`,
+          ]
+        : []),
+    ];
+    let ly = legalBoxY + 9.5;
+    for (const para of legalParagraphs) {
+      const wrapped = doc.splitTextToSize(para, contentWidth - 7);
+      if (ly + wrapped.length * 3.1 <= legalBoxY + legalBoxH - 2) {
+        doc.text(wrapped, margin + 3.5, ly);
+        ly += wrapped.length * 3.1 + 1.2;
+      }
+    }
+  }
 
   // ============================================================================
   // PAGE 2+: DETAILED TRANSACTION SCHEDULE & ALL ATTACHED RECEIPT PROOFS
