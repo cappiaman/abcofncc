@@ -10,13 +10,13 @@ import {
   Briefcase,
   Building2,
   Calendar,
+  Camera,
   CreditCard,
   Download,
   ExternalLink,
   FolderKanban,
   HeartPulse,
   History,
-  IdCard,
   MapPin,
   Paperclip,
   Phone,
@@ -91,6 +91,7 @@ export const MyAccountPanel: React.FC<MyAccountPanelProps> = ({
   const [emergencyPhone, setEmergencyPhone] = useState('');
 
   const [isSavingHr, setIsSavingHr] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [hrSaveFeedback, setHrSaveFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [generatingPdfId, setGeneratingPdfId] = useState<string | null>(null);
   const [previewExpense, setPreviewExpense] = useState<Expense | null>(null);
@@ -110,6 +111,51 @@ export const MyAccountPanel: React.FC<MyAccountPanelProps> = ({
     setEmergencyName(profile.emergency_contact_name || '');
     setEmergencyPhone(profile.emergency_contact_phone || '');
   }, [profile]);
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !user?.id) return;
+    setIsUploadingAvatar(true);
+    setHrSaveFeedback(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const size = 240;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return reject(new Error('Canvas unavailable'));
+            const minSide = Math.min(img.width, img.height);
+            const sx = (img.width - minSide) / 2;
+            const sy = (img.height - minSide) / 2;
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+            resolve(canvas.toDataURL('image/jpeg', 0.82));
+          };
+          img.onerror = () => reject(new Error('Invalid image file'));
+          img.src = String(reader.result || '');
+        };
+        reader.onerror = () => reject(new Error('Could not read file'));
+        reader.readAsDataURL(file);
+      });
+
+      const { error } = await supabase
+        .from('profiles')
+        .update({ avatar_url: dataUrl, updated_at: new Date().toISOString() })
+        .eq('id', user.id);
+      if (error) throw error;
+      await refreshProfile();
+      setHrSaveFeedback({ type: 'success', text: 'Profile photo updated!' });
+    } catch (err: any) {
+      setHrSaveFeedback({ type: 'error', text: err?.message || 'Failed to upload photo.' });
+    } finally {
+      setIsUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
 
   const loadAttendance = async () => {
     if (!user?.id) return;
@@ -324,8 +370,35 @@ export const MyAccountPanel: React.FC<MyAccountPanelProps> = ({
       {/* HR Identity Hero Banner */}
       <div className="fyn-blue-panel rounded-2xl p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-2xl fyn-pill-active flex items-center justify-center shrink-0">
-            <UserCheck className="w-6 h-6 text-sky-400" />
+          <div className="relative shrink-0">
+            {profile?.avatar_url ? (
+              <img
+                src={profile.avatar_url}
+                alt={profile.full_name}
+                className="w-16 h-16 rounded-2xl object-cover border-2 border-sky-500/50 shadow-md"
+              />
+            ) : (
+              <div className="w-16 h-16 rounded-2xl fyn-pill-active flex items-center justify-center">
+                <UserCheck className="w-7 h-7 text-sky-400" />
+              </div>
+            )}
+            <label
+              title="Upload Profile Photo"
+              className="mt-1.5 w-full px-2 py-1 rounded-lg bg-black border border-slate-700 hover:border-sky-400 text-[10px] font-semibold text-sky-300 flex items-center justify-center gap-1 cursor-pointer"
+            >
+              {isUploadingAvatar ? (
+                <RefreshCw className="w-3 h-3 animate-spin" />
+              ) : (
+                <Camera className="w-3 h-3" />
+              )}
+              <span>{isUploadingAvatar ? '...' : 'Photo'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleAvatarUpload}
+                className="hidden"
+              />
+            </label>
           </div>
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
@@ -595,7 +668,7 @@ export const MyAccountPanel: React.FC<MyAccountPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <IdCard className="w-4 h-4 text-sky-400" />
+              <BadgeCheck className="w-4 h-4 text-sky-400" />
               <span>Personal HR, KYC &amp; Reimbursement Bank / UPI Details</span>
             </h3>
             <p className="text-[11px] text-slate-400">

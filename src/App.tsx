@@ -19,6 +19,7 @@ import { ReimbursementHistory } from './components/Reimbursements/ReimbursementH
 import { CAPanel } from './components/CA/CAPanel';
 import { MyAccountPanel } from './components/Account/MyAccountPanel';
 import { ExpenseClarificationModal } from './components/Expenses/ExpenseClarificationModal';
+import { ExpenseChatModal } from './components/Expenses/ExpenseChatModal';
 import { AdminPanel, AdminSubTab } from './components/Admin/AdminPanel';
 import {
   AppNotification,
@@ -63,6 +64,7 @@ const MainContent: React.FC = () => {
   const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
   const [clarifyingExpense, setClarifyingExpense] = useState<Expense | null>(null);
+  const [chattingExpense, setChattingExpense] = useState<Expense | null>(null);
   const [adminInitialSubTab, setAdminInitialSubTab] = useState<AdminSubTab | undefined>(undefined);
   const [oauthFeedback, setOauthFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -237,11 +239,15 @@ const MainContent: React.FC = () => {
     }
   };
 
-  const handleOpenExpenseNotification = (expenseId?: string | null) => {
+  const handleOpenExpenseNotification = (expenseId?: string | null, notifType?: string) => {
     if (!expenseId) return;
     const match = expenses.find((e) => e.id === expenseId);
     if (match) {
-      setClarifyingExpense(match);
+      if (notifType === 'expense_chat') {
+        setChattingExpense(match);
+      } else {
+        setClarifyingExpense(match);
+      }
     } else {
       setActiveTab('history');
     }
@@ -595,6 +601,15 @@ const MainContent: React.FC = () => {
       <ExpenseClarificationModal
         expense={clarifyingExpense}
         onClose={() => setClarifyingExpense(null)}
+        onUpdated={() => {
+          loadExpenses();
+          loadNotifications();
+        }}
+      />
+
+      <ExpenseChatModal
+        expense={chattingExpense}
+        onClose={() => setChattingExpense(null)}
         onUpdated={() => {
           loadExpenses();
           loadNotifications();

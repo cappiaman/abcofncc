@@ -34,6 +34,7 @@ import {
   getExpenseAttachments,
 } from '../../lib/reimbursementPdf';
 import { ExpenseClarificationModal } from '../Expenses/ExpenseClarificationModal';
+import { ExpenseChatModal } from '../Expenses/ExpenseChatModal';
 import { SendVoucherModal } from './SendVoucherModal';
 import { RevokeVoucherModal } from './RevokeVoucherModal';
 import {
@@ -52,6 +53,7 @@ import {
   History,
   Images,
   Mail,
+  MessageCircle,
   MessageSquare,
   MessageSquareWarning,
   Paperclip,
@@ -197,6 +199,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   } | null>(null);
   const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
   const [clarifyingExpense, setClarifyingExpense] = useState<Expense | null>(null);
+  const [chattingExpense, setChattingExpense] = useState<Expense | null>(null);
   const [sendModalState, setSendModalState] = useState<{
     reimbursement: Reimbursement;
     linkedExpenses: Expense[];
@@ -1325,6 +1328,18 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
+                                    setChattingExpense(exp);
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-black border border-slate-800 hover:border-sky-400 text-sky-300 text-[10px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  <span>Chat</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
                                     setClarifyingExpense(exp);
                                   }}
                                   className="px-2 py-1 rounded-lg bg-black border border-slate-800 hover:border-amber-400 text-amber-300 text-[10px] font-semibold inline-flex items-center gap-1"
@@ -2040,6 +2055,13 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
       <ExpenseClarificationModal
         expense={clarifyingExpense}
         onClose={() => setClarifyingExpense(null)}
+        onUpdated={onRefresh}
+      />
+
+      {/* In-App Unified Chat & Proofs Modal */}
+      <ExpenseChatModal
+        expense={chattingExpense}
+        onClose={() => setChattingExpense(null)}
         onUpdated={onRefresh}
       />
 

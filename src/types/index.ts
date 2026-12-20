@@ -10,6 +10,7 @@ export interface Profile {
   full_name: string;
   email: string;
   phone?: string;
+  avatar_url?: string;
   role: UserRole;
   status: UserStatus;
   employee_code?: string;
@@ -332,6 +333,17 @@ export interface AppNotification {
   related_reimbursement_id?: string | null;
   related_expense_id?: string | null;
   is_read: boolean;
+  created_at: string;
+}
+
+export interface ExpenseMessage {
+  id: string;
+  expense_id: string;
+  sender_user_id: string;
+  sender_name: string;
+  sender_role: string;
+  message: string;
+  attachments: ReceiptAttachment[];
   created_at: string;
 }
 

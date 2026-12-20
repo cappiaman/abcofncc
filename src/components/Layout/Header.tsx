@@ -33,7 +33,7 @@ interface HeaderProps {
   onMarkNotificationRead?: (id: string) => void;
   onMarkAllNotificationsRead?: () => void;
   onOpenReimbursementNotification?: (reimbursementId?: string | null) => void;
-  onOpenExpenseNotification?: (expenseId?: string | null) => void;
+  onOpenExpenseNotification?: (expenseId?: string | null, notifType?: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -248,11 +248,11 @@ export const Header: React.FC<HeaderProps> = ({
                               onClick={() => {
                                 if (!n.is_read) onMarkNotificationRead?.(n.id);
                                 setIsNotifOpen(false);
-                                onOpenExpenseNotification(n.related_expense_id);
+                                onOpenExpenseNotification(n.related_expense_id, n.type);
                               }}
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-semibold"
                             >
-                              Reply / Review →
+                              {n.type === 'expense_chat' ? 'Open Chat →' : 'Reply / Review →'}
                             </button>
                           )}
                         </div>
@@ -352,9 +352,18 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => onTabChange?.('account')}
               title="Open My Account & HR Profile"
-              className="px-2 py-1 rounded-xl hover:bg-slate-800/70 border border-transparent hover:border-sky-500/40 flex items-center gap-1.5 text-left transition-colors"
+              className="px-2 py-1 rounded-xl bg-black/60 hover:bg-slate-800/70 border border-slate-800 hover:border-sky-500/40 flex items-center gap-1.5 text-left transition-colors"
             >
-              <UserCheck className="w-4 h-4 text-sky-400 shrink-0 md:hidden" />
+              {profile?.avatar_url ? (
+                <img
+                  src={profile.avatar_url}
+                  alt={profile.full_name}
+                  className="w-6 h-6 rounded-lg object-cover border border-sky-500/40 shrink-0"
+                />
+              ) : (
+                <UserCheck className="w-4 h-4 text-sky-400 shrink-0" />
+              )}
+              <span className="text-[11px] font-semibold text-white md:hidden">Account</span>
               <div className="text-right hidden md:block">
                 <div className="text-xs font-semibold text-white truncate max-w-[130px]">
                   {profile?.full_name || 'Member'}

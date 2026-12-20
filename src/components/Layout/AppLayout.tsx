@@ -21,7 +21,7 @@ interface AppLayoutProps {
   onMarkNotificationRead?: (id: string) => void;
   onMarkAllNotificationsRead?: () => void;
   onOpenReimbursementNotification?: (reimbursementId?: string | null) => void;
-  onOpenExpenseNotification?: (expenseId?: string | null) => void;
+  onOpenExpenseNotification?: (expenseId?: string | null, notifType?: string) => void;
   children: React.ReactNode;
 }
 

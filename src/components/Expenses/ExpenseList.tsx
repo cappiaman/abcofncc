@@ -26,6 +26,7 @@ import {
 import { ExpenseModal } from './ExpenseModal';
 import { ReceiptPreviewModal } from './ReceiptPreviewModal';
 import { ExpenseClarificationModal } from './ExpenseClarificationModal';
+import { ExpenseChatModal } from './ExpenseChatModal';
 import {
   Search,
   Filter,
@@ -46,6 +47,7 @@ import {
   MessageSquareWarning,
   BadgeIndianRupee,
   History,
+  MessageCircle,
 } from 'lucide-react';
 
 interface ExpenseListProps {
@@ -94,6 +96,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [previewExpense, setPreviewExpense] = useState<Expense | null>(null);
   const [clarifyingExpense, setClarifyingExpense] = useState<Expense | null>(null);
+  const [chattingExpense, setChattingExpense] = useState<Expense | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
 
@@ -631,6 +634,16 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                         </button>
                       )}
 
+                      <button
+                        type="button"
+                        onClick={() => setChattingExpense(exp)}
+                        className="p-1.5 rounded-lg bg-slate-800 text-sky-300 hover:bg-slate-700 transition-colors inline-flex items-center gap-1 text-[11px] font-semibold"
+                        title="Open Expense Chat & Attach Proofs"
+                      >
+                        <MessageCircle className="w-4 h-4" />
+                        <span>Chat</span>
+                      </button>
+
                       {(canManageReimbursements ||
                         (isOwner &&
                           (exp.review_status === 'disapproved' || exp.review_status === 'resubmitted'))) && (
@@ -822,6 +835,14 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setChattingExpense(exp)}
+                              className="p-1 rounded text-sky-400 hover:text-sky-300 transition-colors"
+                              title="Chat & Attach Proofs"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </button>
                             {(canManageReimbursements ||
                               (isOwner &&
                                 (exp.review_status === 'disapproved' ||
@@ -887,6 +908,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
       <ExpenseClarificationModal
         expense={clarifyingExpense}
         onClose={() => setClarifyingExpense(null)}
+        onUpdated={onRefresh}
+      />
+
+      <ExpenseChatModal
+        expense={chattingExpense}
+        onClose={() => setChattingExpense(null)}
         onUpdated={onRefresh}
       />
     </div>
