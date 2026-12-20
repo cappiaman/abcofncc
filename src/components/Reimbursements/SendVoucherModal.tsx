@@ -314,8 +314,8 @@ export const SendVoucherModal: React.FC<SendVoucherModalProps> = ({
               }`}
             >
               <Mail className="w-3.5 h-3.5" />
-              <span>Outlook Email</span>
-              {commsStatus?.outlook_connected && (
+              <span>Email + PDF</span>
+              {(commsStatus?.email_ready || commsStatus?.outlook_connected) && (
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
               )}
             </button>
@@ -369,17 +369,18 @@ export const SendVoucherModal: React.FC<SendVoucherModalProps> = ({
           {!isLoadingStatus && channel === 'outlook' && (
             <div
               className={`p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
-                commsStatus?.outlook_connected
+                commsStatus?.email_ready || commsStatus?.outlook_connected
                   ? 'bg-sky-500/10 border-sky-500/30 text-sky-200'
                   : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
               }`}
             >
-              {commsStatus?.outlook_connected ? (
+              {commsStatus?.email_ready || commsStatus?.outlook_connected ? (
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>
-                    Connected Outlook: <strong>{commsStatus.outlook_email}</strong> — attaches PDF
-                    automatically.
+                    Email Ready:{' '}
+                    <strong>{commsStatus.email_sender_display || commsStatus.outlook_email}</strong> —
+                    attaches PDF automatically.
                   </span>
                 </div>
               ) : (
@@ -387,8 +388,8 @@ export const SendVoucherModal: React.FC<SendVoucherModalProps> = ({
                   <div className="flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>
-                      Outlook OAuth is not connected yet. Connect once in Admin Dashboard to auto-attach
-                      the PDF.
+                      Email is not configured yet. Set up Easy SMTP, Resend, or Outlook OAuth in
+                      Admin Dashboard to auto-attach the PDF.
                     </span>
                   </div>
                   {onOpenIntegrationsSetup && (
@@ -400,7 +401,7 @@ export const SendVoucherModal: React.FC<SendVoucherModalProps> = ({
                       }}
                       className="px-2.5 py-1 rounded-lg bg-amber-400 text-black font-bold text-[11px] shrink-0"
                     >
-                      Connect Outlook →
+                      Setup Email →
                     </button>
                   )}
                 </>
@@ -607,7 +608,11 @@ export const SendVoucherModal: React.FC<SendVoucherModalProps> = ({
             {channel === 'outlook' ? (
               <button
                 type="submit"
-                disabled={isSending || isBuildingPdf || !commsStatus?.outlook_connected}
+                disabled={
+                  isSending ||
+                  isBuildingPdf ||
+                  !(commsStatus?.email_ready || commsStatus?.outlook_connected)
+                }
                 className="fyn-btn-primary px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 disabled:opacity-45"
               >
                 {isSending ? (
@@ -615,7 +620,7 @@ export const SendVoucherModal: React.FC<SendVoucherModalProps> = ({
                 ) : (
                   <Mail className="w-3.5 h-3.5" />
                 )}
-                <span>Send Outlook Email + PDF</span>
+                <span>Send Email + PDF</span>
               </button>
             ) : (
               <button

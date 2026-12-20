@@ -44,6 +44,15 @@ export async function fetchCommsStatus(): Promise<CommsIntegrationStatus | null>
 }
 
 export async function saveCommsConfig(config: {
+  email_mode?: string;
+  smtp_host?: string;
+  smtp_port?: number;
+  smtp_user?: string;
+  smtp_pass?: string;
+  smtp_from_name?: string;
+  email_reply_to?: string;
+  resend_api_key?: string;
+  resend_from_email?: string;
   outlook_client_id?: string;
   outlook_client_secret?: string;
   outlook_tenant_id?: string;
@@ -122,6 +131,13 @@ export async function testWhatsAppMessage(toPhone: string): Promise<{ ok: boolea
   return await invokeComms({
     action: 'test_whatsapp',
     toPhone,
+  });
+}
+
+export async function testEmailMessage(toEmail: string): Promise<{ ok: boolean; sent_from: string }> {
+  return await invokeComms({
+    action: 'test_email',
+    to: toEmail,
   });
 }
 

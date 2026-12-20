@@ -821,12 +821,12 @@ export const CAPanel: React.FC<CAPanelProps> = ({
             </div>
 
             <form onSubmit={handleDispatchCaPackage} className="p-4 space-y-3 text-xs">
-              {((caSendModal === 'outlook' && !commsStatus?.outlook_connected) ||
+              {((caSendModal === 'outlook' && !(commsStatus?.email_ready || commsStatus?.outlook_connected)) ||
                 (caSendModal === 'whatsapp' && !commsStatus?.whatsapp_configured)) && (
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 flex flex-wrap items-center justify-between gap-2">
                   <span>
                     {caSendModal === 'outlook'
-                      ? 'Connect Outlook OAuth in Admin Dashboard to attach the PDF automatically.'
+                      ? 'Configure Easy SMTP, Resend, or Outlook OAuth in Admin Dashboard to attach the PDF automatically.'
                       : 'Configure WhatsApp Cloud API in Admin Dashboard to send the PDF directly.'}
                   </span>
                   {onOpenIntegrationsSetup && (
@@ -935,7 +935,7 @@ export const CAPanel: React.FC<CAPanelProps> = ({
                   disabled={
                     isSendingPkg ||
                     (caSendModal === 'outlook'
-                      ? !commsStatus?.outlook_connected
+                      ? !(commsStatus?.email_ready || commsStatus?.outlook_connected)
                       : !commsStatus?.whatsapp_configured)
                   }
                   className="fyn-btn-primary px-4 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 disabled:opacity-45"

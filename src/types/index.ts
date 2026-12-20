@@ -348,6 +348,17 @@ export interface ExpenseMessage {
 }
 
 export interface CommsIntegrationStatus {
+  email_mode?: string;
+  email_ready?: boolean;
+  email_sender_display?: string;
+  email_reply_to?: string;
+  smtp_configured?: boolean;
+  smtp_host?: string;
+  smtp_port?: number;
+  smtp_user?: string;
+  smtp_from_name?: string;
+  resend_configured?: boolean;
+  resend_from_email?: string;
   outlook_has_app: boolean;
   outlook_tenant_id: string;
   outlook_client_id_masked?: string;

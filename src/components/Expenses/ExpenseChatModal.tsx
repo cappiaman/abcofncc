@@ -113,7 +113,7 @@ export const ExpenseChatModal: React.FC<ExpenseChatModalProps> = ({
     return ids;
   }, [messages, expense]);
 
-  const { cache: driveCache } = useDriveImages(allDriveFileIds);
+  const { images: driveCache } = useDriveImages(allDriveFileIds);
 
   if (!expense) return null;
 

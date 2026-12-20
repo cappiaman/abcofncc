@@ -17,6 +17,7 @@ const corsHeaders = {
 
 interface IntegrationSettingsRow {
   id: string;
+  email_mode: string;
   outlook_client_id: string;
   outlook_client_secret: string;
   outlook_tenant_id: string;
@@ -25,6 +26,14 @@ interface IntegrationSettingsRow {
   outlook_refresh_token: string;
   outlook_access_token: string;
   outlook_token_expires_at: string | null;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_user: string;
+  smtp_pass: string;
+  smtp_from_name: string;
+  email_reply_to: string;
+  resend_api_key: string;
+  resend_from_email: string;
   whatsapp_phone_number_id: string;
   whatsapp_business_account_id: string;
   whatsapp_access_token: string;
@@ -47,11 +56,40 @@ function maskValue(val: string): string {
 }
 
 function sanitizeStatus(settings: IntegrationSettingsRow) {
+  const outlookConnected = Boolean(
+    settings.outlook_refresh_token && settings.outlook_connected_email
+  );
+  const smtpConfigured = Boolean(
+    settings.smtp_host?.trim() && settings.smtp_user?.trim() && settings.smtp_pass?.trim()
+  );
+  const resendConfigured = Boolean(settings.resend_api_key?.trim());
+  const emailReady = outlookConnected || smtpConfigured || resendConfigured;
+  const emailSenderDisplay = outlookConnected
+    ? settings.outlook_connected_email
+    : smtpConfigured
+    ? `${settings.smtp_user}${settings.email_reply_to ? ` (Reply-To: ${settings.email_reply_to})` : ''}`
+    : resendConfigured
+    ? `${settings.resend_from_email || 'accounts@abcofncc.in'}${
+        settings.email_reply_to ? ` (Reply-To: ${settings.email_reply_to})` : ''
+      }`
+    : '';
+
   return {
+    email_mode: settings.email_mode || (smtpConfigured ? 'smtp' : resendConfigured ? 'resend' : 'outlook_oauth'),
+    email_ready: emailReady,
+    email_sender_display: emailSenderDisplay,
+    email_reply_to: settings.email_reply_to || 'ulpala1@outlook.com',
+    smtp_configured: smtpConfigured,
+    smtp_host: settings.smtp_host || '',
+    smtp_port: Number(settings.smtp_port) || 587,
+    smtp_user: settings.smtp_user || '',
+    smtp_from_name: settings.smtp_from_name || 'Ulpala / ABC Accounts',
+    resend_configured: resendConfigured,
+    resend_from_email: settings.resend_from_email || 'accounts@abcofncc.in',
     outlook_has_app: Boolean(settings.outlook_client_id?.trim()),
     outlook_tenant_id: settings.outlook_tenant_id || "common",
     outlook_client_id_masked: maskValue(settings.outlook_client_id || ""),
-    outlook_connected: Boolean(settings.outlook_refresh_token && settings.outlook_connected_email),
+    outlook_connected: outlookConnected,
     outlook_email: settings.outlook_connected_email || "",
     outlook_name: settings.outlook_connected_name || "",
     whatsapp_configured: Boolean(
@@ -215,6 +253,34 @@ Deno.serve(async (req: Request) => {
       if (typeof body.outlook_tenant_id === "string" && body.outlook_tenant_id.trim()) {
         patch.outlook_tenant_id = body.outlook_tenant_id.trim();
       }
+      if (typeof body.email_mode === "string" && body.email_mode.trim()) {
+        patch.email_mode = body.email_mode.trim();
+      }
+      if (typeof body.smtp_host === "string") {
+        patch.smtp_host = body.smtp_host.trim();
+      }
+      if (typeof body.smtp_port === "number" || typeof body.smtp_port === "string") {
+        const portNum = Number(body.smtp_port);
+        if (!isNaN(portNum) && portNum > 0) patch.smtp_port = portNum;
+      }
+      if (typeof body.smtp_user === "string") {
+        patch.smtp_user = body.smtp_user.trim();
+      }
+      if (typeof body.smtp_pass === "string" && body.smtp_pass.trim()) {
+        patch.smtp_pass = body.smtp_pass.trim();
+      }
+      if (typeof body.smtp_from_name === "string") {
+        patch.smtp_from_name = body.smtp_from_name.trim();
+      }
+      if (typeof body.email_reply_to === "string") {
+        patch.email_reply_to = body.email_reply_to.trim();
+      }
+      if (typeof body.resend_api_key === "string" && body.resend_api_key.trim()) {
+        patch.resend_api_key = body.resend_api_key.trim();
+      }
+      if (typeof body.resend_from_email === "string" && body.resend_from_email.trim()) {
+        patch.resend_from_email = body.resend_from_email.trim();
+      }
       if (typeof body.whatsapp_phone_number_id === "string" && body.whatsapp_phone_number_id.trim()) {
         patch.whatsapp_phone_number_id = body.whatsapp_phone_number_id.trim();
       }
@@ -374,8 +440,8 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ ok: true, status: sanitizeStatus(updated as IntegrationSettingsRow) });
     }
 
-    // 6. SEND OUTLOOK EMAIL WITH OPTIONAL PDF ATTACHMENT (Admin & Secondary Admin)
-    if (action === "send_outlook_email") {
+    // 6. SEND EMAIL WITH OPTIONAL PDF ATTACHMENT (Outlook OAuth / SMTP / Resend)
+    if (action === "send_outlook_email" || action === "test_email") {
       if (!canManage) {
         return jsonResponse({ error: "Only Admin or Secondary Admin can send emails." }, 403);
       }
@@ -387,16 +453,149 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "Recipient email address is required." }, 400);
       }
 
+      const subject = String(
+        body.subject ||
+          (action === "test_email"
+            ? "Test Email from ExpenseTracker (abcofncc.in)"
+            : "Reimbursement Statement & Settlement Voucher")
+      );
+      const bodyText = String(
+        body.bodyText ||
+          (action === "test_email"
+            ? "Your email connection on ExpenseTracker (abcofncc.in) is working cleanly and ready to deliver CA Letterhead PDF attachments."
+            : "")
+      );
+      const cleanB64 = body.attachmentBase64
+        ? String(body.attachmentBase64).includes(",")
+          ? String(body.attachmentBase64).split(",").pop() || ""
+          : String(body.attachmentBase64)
+        : "";
+      const attName = String(body.attachmentName || "Reimbursement_Voucher.pdf");
+
+      const outlookConnected = Boolean(
+        settings.outlook_refresh_token && settings.outlook_connected_email
+      );
+      const smtpConfigured = Boolean(
+        settings.smtp_host?.trim() && settings.smtp_user?.trim() && settings.smtp_pass?.trim()
+      );
+      const resendConfigured = Boolean(settings.resend_api_key?.trim());
+
+      const preferred =
+        settings.email_mode === "smtp" && smtpConfigured
+          ? "smtp"
+          : settings.email_mode === "resend" && resendConfigured
+          ? "resend"
+          : outlookConnected
+          ? "outlook_oauth"
+          : smtpConfigured
+          ? "smtp"
+          : resendConfigured
+          ? "resend"
+          : "";
+
+      if (!preferred) {
+        return jsonResponse(
+          {
+            error:
+              "Email is not configured yet. Set up Easy SMTP (Gmail / Hostinger / Outlook App Password), Resend API, or Outlook OAuth inside Admin Dashboard -> Outlook & WA.",
+          },
+          400
+        );
+      }
+
+      if (preferred === "smtp") {
+        const nodemailer = (await import("npm:nodemailer@6.9.16")).default;
+        const port = Number(settings.smtp_port) || 587;
+        const transporter = nodemailer.createTransport({
+          host: settings.smtp_host.trim(),
+          port,
+          secure: port === 465,
+          auth: {
+            user: settings.smtp_user.trim(),
+            pass: settings.smtp_pass.trim(),
+          },
+        });
+        const fromHeader = settings.smtp_from_name?.trim()
+          ? `"${settings.smtp_from_name.trim()}" <${settings.smtp_user.trim()}>`
+          : settings.smtp_user.trim();
+
+        await transporter.sendMail({
+          from: fromHeader,
+          to: toList.join(", "),
+          cc: ccList.length > 0 ? ccList.join(", ") : undefined,
+          replyTo: settings.email_reply_to?.trim() || undefined,
+          subject,
+          text: bodyText,
+          html: body.bodyHtml ? String(body.bodyHtml) : undefined,
+          attachments: cleanB64
+            ? [
+                {
+                  filename: attName,
+                  content: cleanB64,
+                  encoding: "base64",
+                  contentType: "application/pdf",
+                },
+              ]
+            : undefined,
+        });
+
+        return jsonResponse({
+          ok: true,
+          sent_from: `${settings.smtp_user.trim()}${
+            settings.email_reply_to ? ` (Reply-To: ${settings.email_reply_to})` : ""
+          }`,
+          recipients: toList,
+        });
+      }
+
+      if (preferred === "resend") {
+        const resendFrom = settings.resend_from_email?.trim() || "onboarding@resend.dev";
+        const resendRes = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${settings.resend_api_key.trim()}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            from: settings.smtp_from_name?.trim()
+              ? `${settings.smtp_from_name.trim()} <${resendFrom}>`
+              : resendFrom,
+            to: toList,
+            cc: ccList.length > 0 ? ccList : undefined,
+            reply_to: settings.email_reply_to?.trim() || undefined,
+            subject,
+            text: bodyText,
+            html: body.bodyHtml ? String(body.bodyHtml) : undefined,
+            attachments: cleanB64
+              ? [{ filename: attName, content: cleanB64 }]
+              : undefined,
+          }),
+        });
+        const resendData = await resendRes.json();
+        if (!resendRes.ok) {
+          return jsonResponse(
+            { error: `Resend API error: ${resendData?.message || JSON.stringify(resendData)}` },
+            400
+          );
+        }
+        return jsonResponse({
+          ok: true,
+          sent_from: resendFrom,
+          recipients: toList,
+        });
+      }
+
+      // Default: Microsoft Graph Outlook OAuth (/me/sendMail)
       const { accessToken, email: senderEmail } = await ensureOutlookAccessToken(
         serviceClient,
         settings
       );
 
       const messagePayload: any = {
-        subject: String(body.subject || "Reimbursement Statement & Settlement Voucher"),
+        subject,
         body: {
           contentType: body.bodyHtml ? "HTML" : "Text",
-          content: String(body.bodyHtml || body.bodyText || ""),
+          content: String(body.bodyHtml || bodyText),
         },
         toRecipients: toList.map((address: string) => ({ emailAddress: { address } })),
       };
@@ -405,14 +604,11 @@ Deno.serve(async (req: Request) => {
         messagePayload.ccRecipients = ccList.map((address: string) => ({ emailAddress: { address } }));
       }
 
-      if (body.attachmentBase64) {
-        const cleanB64 = String(body.attachmentBase64).includes(",")
-          ? String(body.attachmentBase64).split(",").pop()
-          : String(body.attachmentBase64);
+      if (cleanB64) {
         messagePayload.attachments = [
           {
             "@odata.type": "#microsoft.graph.fileAttachment",
-            name: String(body.attachmentName || "Reimbursement_Voucher.pdf"),
+            name: attName,
             contentType: String(body.attachmentContentType || "application/pdf"),
             contentBytes: cleanB64,
           },
