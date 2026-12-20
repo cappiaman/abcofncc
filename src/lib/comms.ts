@@ -183,11 +183,12 @@ export async function notifyExpenseWhatsApp(params: {
   recipientUserIds?: string[];
   notifyRole?: 'users' | 'reviewers';
   messageText: string;
-}): Promise<{ ok: boolean; sentCount: number }> {
+}): Promise<{ ok: boolean; sentCount: number; skippedReason?: string }> {
   try {
     const res = await invokeComms<{
       ok?: boolean;
       sent?: Array<{ userId: string }>;
+      skipped?: Array<{ userId: string; reason: string }>;
     }>({
       action: 'notify_whatsapp_expense',
       expenseId: params.expenseId,
@@ -198,10 +199,11 @@ export async function notifyExpenseWhatsApp(params: {
     return {
       ok: Boolean(res?.ok),
       sentCount: Array.isArray(res?.sent) ? res.sent.length : 0,
+      skippedReason: Array.isArray(res?.skipped) && res.skipped.length > 0 ? res.skipped[0].reason : undefined,
     };
   } catch (err) {
     console.warn('WhatsApp auto-notify skipped:', err);
-    return { ok: false, sentCount: 0 };
+    return { ok: false, sentCount: 0, skippedReason: 'request_failed' };
   }
 }
 

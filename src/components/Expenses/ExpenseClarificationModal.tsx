@@ -10,7 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Expense, ReceiptAttachment } from '../../types';
 import { resolveAttachmentImageSrc, useDriveImages } from '../../lib/driveImages';
 import { supabase, triggerExpenseSync, uploadReceiptFile } from '../../lib/supabase';
-import { buildExpenseReplyUrl, notifyExpenseWhatsApp } from '../../lib/comms';
+import { buildExpenseReplyUrl, normalizeWhatsAppDigits, notifyExpenseWhatsApp } from '../../lib/comms';
 import { compressReceiptImage } from '../../lib/imageCompression';
 import { formatDate, formatINR } from '../../lib/utils';
 import {
@@ -44,6 +44,7 @@ export const ExpenseClarificationModal: React.FC<ExpenseClarificationModalProps>
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [sentWhatsAppInfo, setSentWhatsAppInfo] = useState<string | null>(null);
+  const [waAutoStatus, setWaAutoStatus] = useState<{ sent: boolean; note: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const existingAttachments: ReceiptAttachment[] = useMemo(() => {
@@ -129,12 +130,28 @@ export const ExpenseClarificationModal: React.FC<ExpenseClarificationModalProps>
       const waMsg = `Hi ${submitterName}, please check expense ${expense.receipt_code} (${formatINR(
         expense.amount
       )} - ${expense.description}). ${reviewerName} requested: "${adminNote.trim()}".\n\nTap here to reply & upload proof:\n${replyUrl}`;
-      notifyExpenseWhatsApp({
+      const waRes = await notifyExpenseWhatsApp({
         expenseId: expense.id,
         recipientUserIds: [expense.user_id],
         notifyRole: 'users',
         messageText: waMsg,
       });
+      if (waRes.sentCount > 0) {
+        setWaAutoStatus({
+          sent: true,
+          note: `Auto-sent on WhatsApp to ${submitterName} from ABC of NCC (+91 87663 34509)!`,
+        });
+      } else if (waRes.skippedReason === 'no_phone') {
+        setWaAutoStatus({
+          sent: false,
+          note: `No phone number saved for ${submitterName} yet — add their number in Admin Dashboard → Users & HR for automatic WhatsApp.`,
+        });
+      } else {
+        setWaAutoStatus({
+          sent: false,
+          note: `${submitterName} hasn't sent "Hi" to +91 87663 34509 in the last 24 hrs — use the manual button below.`,
+        });
+      }
       setSentWhatsAppInfo(waMsg);
       onUpdated();
     } catch (err: any) {
@@ -304,18 +321,49 @@ export const ExpenseClarificationModal: React.FC<ExpenseClarificationModalProps>
           {sentWhatsAppInfo && (
             <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2.5">
               <div className="text-xs font-semibold text-emerald-300">
-                ✓ In-app notification sent to {submitterName}. Send WhatsApp reminder too:
+                ✓ In-app notification sent to {submitterName}.
               </div>
-              <div className="flex flex-wrap gap-2">
-                <a
-                  href={`https://wa.me/?text=${encodeURIComponent(sentWhatsAppInfo)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              {waAutoStatus && (
+                <div
+                  className={`text-[11px] font-medium ${
+                    waAutoStatus.sent ? 'text-emerald-200' : 'text-amber-300'
+                  }`}
                 >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  Text {submitterName} on WhatsApp
-                </a>
+                  {waAutoStatus.sent ? '✓ ' : '⚠ '}
+                  {waAutoStatus.note}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                {(() => {
+                  const targetDigits = normalizeWhatsAppDigits(expense.user?.phone || '');
+                  const phoneParam = targetDigits.length >= 10 ? `phone=${targetDigits}&` : '';
+                  const mobileHref = targetDigits.length >= 10
+                    ? `https://wa.me/${targetDigits}?text=${encodeURIComponent(sentWhatsAppInfo)}`
+                    : `https://wa.me/?text=${encodeURIComponent(sentWhatsAppInfo)}`;
+                  const webHref = `https://web.whatsapp.com/send?${phoneParam}text=${encodeURIComponent(sentWhatsAppInfo)}`;
+                  return (
+                    <>
+                      <a
+                        href={webHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        Open in WhatsApp Web
+                      </a>
+                      <a
+                        href={mobileHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        App / Mobile
+                      </a>
+                    </>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={onClose}
