@@ -15,6 +15,13 @@ import {
   resolveCompanyBranding,
 } from './reimbursementPdf';
 import {
+  createLetterheadController,
+  drawHeaderBanner,
+  drawInfoCard,
+  drawLegalAndSignatureRow,
+  safePdfText,
+} from './pdfLayout';
+import {
   getIndianFinancialYear,
   isSection40A3CashRisk,
   mapToIndianTaxHead,
@@ -51,24 +58,18 @@ export async function buildCaReportPdf({
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 14;
-  const contentWidth = pageWidth - margin * 2;
+  const contentWidth = pageWidth - margin * 2; // 182mm on A4
   const topY = branding.topMarginMm;
+  const bottomMargin = branding.bottomMarginMm + 4;
   const maxBodyY = pageHeight - branding.bottomMarginMm;
 
-  const paintLetterhead = () => {
-    if (letterheadImg) {
-      doc.addImage(letterheadImg.dataUrl, 'JPEG', 0, 0, pageWidth, pageHeight);
-    } else {
-      doc.setFillColor(10, 10, 10);
-      doc.rect(0, 0, pageWidth, 26, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13);
-      doc.text(company?.name || 'Company Expenditure Statement', margin, 16);
-    }
-  };
-
-  paintLetterhead();
+  const lh = createLetterheadController(
+    doc,
+    letterheadImg,
+    company?.name || 'Company Expenditure Statement',
+    margin
+  );
+  lh.ensureLetterhead();
 
   const totalAmount = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
   const sec40a3Flagged = expenses.filter(isSection40A3CashRisk);
@@ -77,69 +78,73 @@ export async function buildCaReportPdf({
   const todayStr = new Date().toISOString().slice(0, 10);
 
   let y = topY;
-  doc.setFillColor(15, 23, 42);
-  doc.roundedRect(margin, y, contentWidth, 18, 2, 2, 'F');
+  const subtitleParts = [
+    company?.name || 'All Group Companies',
+    docNumber ? `Report No: ${docNumber}` : '',
+    financialYearLabel,
+    `Period: ${periodLabel}`,
+  ].filter(Boolean);
 
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.text('CHARTERED ACCOUNTANT STATUTORY EXPENSE STATEMENT', margin + 4, y + 7);
+  y = drawHeaderBanner(doc, {
+    x: margin,
+    y,
+    width: contentWidth,
+    title: 'CHARTERED ACCOUNTANT STATUTORY EXPENSE STATEMENT',
+    subtitle: subtitleParts.join('  |  '),
+    pillLabel: 'TOTAL EXPENDITURE',
+    pillValue: formatPdfINR(totalAmount),
+    bgRgb: [15, 23, 42],
+    pillRgb: [2, 132, 199],
+  });
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(186, 230, 253);
-  doc.text(
-    `${company?.name || 'All Group Companies'}${
-      docNumber ? `   |   Report No: ${docNumber}` : ''
-    }   |   ${financialYearLabel}   |   Period: ${periodLabel}`,
-    margin + 4,
-    y + 13.5
-  );
+  y += 4;
 
-  doc.setFillColor(2, 132, 199);
-  doc.roundedRect(pageWidth - margin - 46, y + 2.5, 43, 13, 1.5, 1.5, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.4);
-  doc.setTextColor(224, 242, 254);
-  doc.text('TOTAL EXPENDITURE', pageWidth - margin - 24.5, y + 6.5, { align: 'center' });
-  doc.setFontSize(9.5);
-  doc.setTextColor(255, 255, 255);
-  doc.text(formatPdfINR(totalAmount), pageWidth - margin - 24.5, y + 12.5, { align: 'center' });
+  // Entity & Compliance Summary Box (dynamic wrapped height)
+  y = drawInfoCard(doc, {
+    x: margin,
+    y,
+    width: contentWidth,
+    maxBodyY,
+    topY,
+    onAddPage: lh.addPage,
+    rows: [
+      {
+        left: {
+          text: `Prepared For CA: ${company?.ca_name || 'Chartered Accountant'}`,
+          bold: true,
+          fontSize: 8,
+        },
+        right: {
+          text: `Issue Date: ${formatDate(todayStr)}`,
+          bold: true,
+          fontSize: 8,
+        },
+      },
+      {
+        left: {
+          text: `CA Email: ${company?.ca_email || '-'}`,
+          fontSize: 7.5,
+        },
+        right: {
+          text: `Total Vouchers: ${expenses.length} Bills / ${activeVouchers.length} Settled Batches (${revokedVouchers.length} Revoked)`,
+          fontSize: 7.5,
+        },
+      },
+      {
+        full: {
+          text: `Sec. 40A(3) Cash > Rs. 10,000 Check: ${
+            sec40a3Flagged.length === 0
+              ? '100% Compliant (0 cash payments > Rs. 10,000)'
+              : `${sec40a3Flagged.length} Cash txn(s) flagged for review`
+          }  |  Authorised By: ${preparedByName}`,
+          fontSize: 7.4,
+          color: sec40a3Flagged.length > 0 ? [180, 83, 9] : [51, 65, 85],
+        },
+      },
+    ],
+  });
 
-  y += 22;
-
-  // Entity & Compliance Summary Box
-  doc.setDrawColor(203, 213, 225);
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(margin, y, contentWidth, 24, 2, 2, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(15, 23, 42);
-  doc.text(`Prepared For CA: ${company?.ca_name || 'Chartered Accountant'}`, margin + 4, y + 6);
-  doc.text(`Issue Date: ${formatDate(todayStr)}`, pageWidth - margin - 4, y + 6, { align: 'right' });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  doc.setTextColor(51, 65, 85);
-  doc.text(
-    `CA Email: ${company?.ca_email || '-'}   |   Total Vouchers: ${expenses.length} Bills / ${
-      activeVouchers.length
-    } Settled Batches (${revokedVouchers.length} Revoked)`,
-    margin + 4,
-    y + 12
-  );
-  doc.text(
-    `Sec. 40A(3) Cash > Rs. 10,000 Check: ${
-      sec40a3Flagged.length === 0
-        ? '100% Compliant (0 cash payments > Rs. 10,000)'
-        : `${sec40a3Flagged.length} Cash txn(s) flagged for review`
-    }   |   Authorised By: ${preparedByName}`,
-    margin + 4,
-    y + 18
-  );
-
-  y += 28;
+  y += 5;
 
   // Summary by Indian Accounting / ITR P&L Head
   const headTotals: Record<string, { itrSection: string; count: number; total: number; paid: number }> = {};
@@ -158,31 +163,42 @@ export async function buildCaReportPdf({
     if (isDirectOrReimb) headTotals[mapped.tallyHead].paid += amt;
   }
 
+  if (y + 20 > maxBodyY) {
+    lh.addPage();
+    y = topY;
+  }
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(15, 23, 42);
   doc.text('Summary by Statutory Accounting Head (ITR / Tally P&L Grouping)', margin, y);
-  y += 2.5;
+  y += 2.8;
+
+  const summaryRows = Object.entries(headTotals)
+    .sort((a, b) => b[1].total - a[1].total)
+    .map(([head, info]) => [
+      safePdfText(head),
+      safePdfText(info.itrSection),
+      String(info.count),
+      formatPdfINR(info.paid),
+      formatPdfINR(info.total),
+    ]);
 
   autoTable(doc, {
     startY: y,
-    margin: { top: topY, bottom: branding.bottomMarginMm + 4, left: margin, right: margin },
-    didDrawPage: (d) => {
-      if (d.pageNumber > 1) paintLetterhead();
-    },
+    tableWidth: contentWidth,
+    margin: { top: topY, bottom: bottomMargin, left: margin, right: margin },
+    // MUST use willDrawPage so letterhead renders UNDERNEATH table rows, never on top
+    willDrawPage: () => lh.ensureLetterhead(),
+    styles: { overflow: 'linebreak', valign: 'top' },
     headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 7.2, fontStyle: 'bold' },
     bodyStyles: { fontSize: 7, textColor: [30, 41, 59], cellPadding: 1.8 },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
     head: [['Tally / P&L Accounting Head', 'ITR Section / Classification', 'Bills', 'Settled / Co. Paid', 'Total Amount']],
-    body: Object.entries(headTotals)
-      .sort((a, b) => b[1].total - a[1].total)
-      .map(([head, info]) => [
-        head,
-        info.itrSection,
-        String(info.count),
-        formatPdfINR(info.paid),
-        formatPdfINR(info.total),
-      ]),
+    body: summaryRows.length > 0 ? summaryRows : [['No transactions in selected period', '-', '0', formatPdfINR(0), formatPdfINR(0)]],
     columnStyles: {
+      0: { cellWidth: 58 },
+      1: { cellWidth: 48 },
       2: { halign: 'center', cellWidth: 12 },
       3: { halign: 'right', cellWidth: 32 },
       4: { halign: 'right', cellWidth: 32, fontStyle: 'bold' },
@@ -190,126 +206,94 @@ export async function buildCaReportPdf({
   });
 
   const tableEndY = (doc as any).lastAutoTable?.finalY || y + 30;
-  let sigY = tableEndY + 5;
-  if (sigY + 62 > maxBodyY) {
-    doc.addPage();
-    paintLetterhead();
-    sigY = topY;
-  }
-
-  // Legal Statutory Undertaking + Director Signature Row
-  const leftW = contentWidth * 0.56;
-  const rightW = contentWidth * 0.41;
-  const rightX = margin + leftW + contentWidth * 0.03;
-
-  doc.setDrawColor(203, 213, 225);
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(margin, sigY, leftW, 56, 2, 2, 'FD');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text('STATUTORY COMPLIANCE & TERMS (INCOME TAX ACT, 1961 / MCA)', margin + 3, sigY + 5.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(71, 85, 105);
-  const terms = [
-    `1. Sec. 37(1) Declaration: All listed business expenses are wholly & exclusively for ${
-      company?.name || 'the Company'
-    } operations; original vouchers/UPI proofs are stored in Drive.`,
-    `2. Sec. 40A(3) & TDS (194C/194J): Cash payments above Rs. 10,000/day & contractor thresholds are flagged for statutory verification before ITR/GST-3B filing.`,
-    `3. Digital Audit Trail (IT Act, 2000 Sec. 3A/5): Electronic records include settled & revoked vouchers without deletion. Date of issue: ${formatDate(
-      todayStr
-    )}. Jurisdiction: New Delhi.`,
-  ];
-  let ty = sigY + 10.5;
-  for (const t of terms) {
-    const lines = doc.splitTextToSize(t, leftW - 6);
-    doc.text(lines, margin + 3, ty);
-    ty += lines.length * 3 + 1.5;
-  }
-
-  doc.setDrawColor(203, 213, 225);
-  doc.setFillColor(255, 255, 255);
-  doc.roundedRect(rightX, sigY, rightW, 56, 2, 2, 'FD');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.setTextColor(15, 23, 42);
-  doc.text(`For ${(company?.name || 'Ulpala Solution Pvt Ltd').toUpperCase()}`, rightX + rightW / 2, sigY + 6.5, {
-    align: 'center',
+  drawLegalAndSignatureRow(doc, {
+    x: margin,
+    y: tableEndY + 5,
+    contentWidth,
+    maxBodyY,
+    topY,
+    onAddPage: lh.addPage,
+    legalTitle: 'STATUTORY COMPLIANCE & TERMS (INCOME TAX ACT, 1961 / MCA)',
+    legalParagraphs: [
+      `1. Sec. 37(1) Declaration: All listed business expenses are wholly & exclusively for ${
+        company?.name || 'the Company'
+      } operations; original vouchers/UPI proofs are stored in Drive.`,
+      `2. Sec. 40A(3) & TDS (194C/194J): Cash payments above Rs. 10,000/day & contractor thresholds are flagged for statutory verification before ITR/GST-3B filing.`,
+      `3. Digital Audit Trail (IT Act, 2000 Sec. 3A/5): Electronic records include settled & revoked vouchers without deletion. Date of issue: ${formatDate(
+        todayStr
+      )}. Jurisdiction: New Delhi.`,
+    ],
+    signature: {
+      companyName: company?.name || 'Ulpala Solution Pvt Ltd',
+      useDualSigs: Boolean(branding.useAbcStyle && sigAmanImg && sigAnishaImg),
+      sigAmanImg,
+      sigAnishaImg,
+      dualLeftLabel: 'Aman Yadav (Dir.)',
+      dualLeftSub: 'Director',
+      dualRightLabel: 'Anisha S. R. (Dir.)',
+      dualRightSub: 'Director',
+      singleSignerName: 'Aman Yadav',
+      singleSignerTitle: 'Authorised Signatory / Director',
+      metaLine: `Date: ${formatDate(todayStr)}  |  Verified: ${preparedByName}`,
+      authSealLine: 'Digital Audit Seal • IT Act 2000',
+    },
   });
 
-  if (branding.useAbcStyle && sigAmanImg && sigAnishaImg) {
-    const hw = (rightW - 6) / 2;
-    const sc1 = Math.min(hw / sigAmanImg.width, 15 / sigAmanImg.height);
-    const sc2 = Math.min(hw / sigAnishaImg.width, 15 / sigAnishaImg.height);
-    doc.addImage(sigAmanImg.dataUrl, 'JPEG', rightX + 2 + (hw - sigAmanImg.width * sc1) / 2, sigY + 14, sigAmanImg.width * sc1, sigAmanImg.height * sc1);
-    doc.addImage(sigAnishaImg.dataUrl, 'JPEG', rightX + 4 + hw + (hw - sigAnishaImg.width * sc2) / 2, sigY + 14, sigAnishaImg.width * sc2, sigAnishaImg.height * sc2);
-    doc.setFontSize(6.6);
-    doc.text('Aman Yadav (Dir.)', rightX + 2 + hw / 2, sigY + 38, { align: 'center' });
-    doc.text('Anisha S. R. (Dir.)', rightX + 4 + hw + hw / 2, sigY + 38, { align: 'center' });
-  } else if (sigAmanImg) {
-    const sc = Math.min((rightW - 14) / sigAmanImg.width, 19 / sigAmanImg.height);
-    const dw = sigAmanImg.width * sc;
-    const dh = sigAmanImg.height * sc;
-    doc.addImage(sigAmanImg.dataUrl, 'JPEG', rightX + (rightW - dw) / 2, sigY + 12, dw, dh);
-    doc.setFontSize(7.8);
-    doc.text('Aman Yadav', rightX + rightW / 2, sigY + 38, { align: 'center' });
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7);
-    doc.text('Authorised Signatory / Director', rightX + rightW / 2, sigY + 42.5, { align: 'center' });
-  }
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.4);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Date: ${formatDate(todayStr)}  |  Verified: ${preparedByName}`, rightX + rightW / 2, sigY + 49, {
-    align: 'center',
-  });
-  doc.setTextColor(2, 132, 199);
-  doc.text(`Digital Audit Seal • IT Act 2000`, rightX + rightW / 2, sigY + 53, { align: 'center' });
-
-  // Page 2: Itemized Expense Register
-  doc.addPage();
-  paintLetterhead();
+  // Page 2+: Itemized Expense Register (every continuation page paints letterhead in willDrawPage)
+  lh.addPage();
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(15, 23, 42);
-  doc.text(`Itemized Business Expenditure Ledger (${expenses.length} Transactions)`, margin, topY);
+  const ledgerTitleLines = doc.splitTextToSize(
+    safePdfText(`Itemized Business Expenditure Ledger (${expenses.length} Transactions)`),
+    contentWidth
+  ) as string[];
+  doc.text(ledgerTitleLines, margin, topY);
+  const ledgerStartY = topY + ledgerTitleLines.length * 4 + 1.5;
 
   autoTable(doc, {
-    startY: topY + 3,
-    margin: { top: topY, bottom: branding.bottomMarginMm + 4, left: margin, right: margin },
-    didDrawPage: (d) => {
-      if (d.pageNumber > 1) paintLetterhead();
-    },
-    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 6.8, fontStyle: 'bold' },
-    bodyStyles: { fontSize: 6.4, textColor: [30, 41, 59], cellPadding: 1.6 },
+    startY: ledgerStartY,
+    tableWidth: contentWidth,
+    margin: { top: topY, bottom: bottomMargin, left: margin, right: margin },
+    // MUST use willDrawPage so letterhead renders UNDERNEATH continuation rows
+    willDrawPage: () => lh.ensureLetterhead(),
+    styles: { overflow: 'linebreak', valign: 'top' },
+    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 6.6, fontStyle: 'bold', cellPadding: 1.7 },
+    bodyStyles: { fontSize: 6.2, textColor: [30, 41, 59], cellPadding: 1.5 },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
     head: [['Voucher', 'Date / FY', 'Tally / ITR Head', 'Payee & Narration', 'Mode / UTR', 'Status', 'Amount']],
-    body: expenses.map((e) => {
-      const head = mapToIndianTaxHead(e.category).tallyHead;
-      const statusTxt =
-        e.reimbursement_status === 'reimbursed'
-          ? 'Reimbursed'
-          : e.paid_from === 'Company Account' || e.paid_from === 'Company Petty Cash'
-          ? 'Co. Paid'
-          : e.review_status === 'approved'
-          ? 'Appr. Due'
-          : 'Pending';
-      return [
-        e.receipt_code,
-        `${formatDate(e.expense_date)}\n${getIndianFinancialYear(e.expense_date)}`,
-        `${head}${isSection40A3CashRisk(e) ? '\n[40A(3) ALERT]' : ''}`,
-        `${e.merchant_or_payee || '-'}\n${(e.description || '').slice(0, 48)}`,
-        `${e.payment_type}\n${e.payment_id || '-'}`,
-        statusTxt,
-        formatPdfINR(e.amount),
-      ];
-    }),
+    body:
+      expenses.length > 0
+        ? expenses.map((e) => {
+            const head = mapToIndianTaxHead(e.category).tallyHead;
+            const statusTxt =
+              e.reimbursement_status === 'reimbursed'
+                ? 'Reimbursed'
+                : e.paid_from === 'Company Account' || e.paid_from === 'Company Petty Cash'
+                ? 'Co. Paid'
+                : e.review_status === 'approved'
+                ? 'Appr. Due'
+                : 'Pending';
+            const payeeLine = safePdfText(e.merchant_or_payee || '-');
+            const descLine = safePdfText(e.description || '');
+            return [
+              safePdfText(e.receipt_code),
+              `${formatDate(e.expense_date)}\n${getIndianFinancialYear(e.expense_date)}`,
+              `${safePdfText(head)}${isSection40A3CashRisk(e) ? '\n[40A(3) ALERT]' : ''}`,
+              descLine ? `${payeeLine}\n${descLine}` : payeeLine,
+              `${safePdfText(e.payment_type)}\n${safePdfText(e.payment_id || '-')}`,
+              statusTxt,
+              formatPdfINR(e.amount),
+            ];
+          })
+        : [['-', '-', '-', 'No expenditure records found in this period.', '-', '-', formatPdfINR(0)]],
     columnStyles: {
       0: { cellWidth: 26, fontStyle: 'bold' },
-      1: { cellWidth: 20 },
-      5: { cellWidth: 18 },
+      1: { cellWidth: 19 },
+      2: { cellWidth: 28 },
+      3: { cellWidth: 43 },
+      4: { cellWidth: 26 },
+      5: { cellWidth: 16 },
       6: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
     },
   });
