@@ -154,6 +154,57 @@ export async function testWhatsAppMessage(toPhone: string): Promise<{ ok: boolea
   });
 }
 
+export const WHATSAPP_OFFICIAL_SENDER_DIGITS = '918766334509';
+
+export function buildExpenseReplyUrl(
+  expenseId: string,
+  mode: 'chat' | 'clarify' = 'chat'
+): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://abcofncc.in';
+  return `${origin}/?expense=${encodeURIComponent(expenseId)}&open=${mode}`;
+}
+
+export function buildActivateWhatsAppAlertsUrl(senderPhone?: string): string {
+  const digits = normalizeWhatsAppDigits(senderPhone || WHATSAPP_OFFICIAL_SENDER_DIGITS);
+  const target = digits.length >= 10 ? digits : WHATSAPP_OFFICIAL_SENDER_DIGITS;
+  return `https://wa.me/${target}?text=${encodeURIComponent('Hi')}`;
+}
+
+/**
+ * Fire-and-forget dual-channel WhatsApp notification via official Cloud API
+ * (`+91 87663 34509` / ABC of NCC). Never throws or blocks in-app actions if
+ * a recipient hasn't opened their free 24-hour window yet.
+ */
+export async function notifyExpenseWhatsApp(params: {
+  expenseId?: string;
+  recipientUserIds?: string[];
+  notifyRole?: 'users' | 'reviewers';
+  messageText: string;
+}): Promise<{ ok: boolean; sentCount: number }> {
+  try {
+    const res = await invokeComms<{
+      ok?: boolean;
+      sent?: Array<{ userId: string }>;
+    }>({
+      action: 'notify_whatsapp_expense',
+      expenseId: params.expenseId,
+      recipientUserIds: params.recipientUserIds,
+      notifyRole: params.notifyRole || 'users',
+      messageText: params.messageText,
+    });
+    return {
+      ok: Boolean(res?.ok),
+      sentCount: Array.isArray(res?.sent) ? res.sent.length : 0,
+    };
+  } catch (err) {
+    console.warn('WhatsApp auto-notify skipped:', err);
+    return { ok: false, sentCount: 0 };
+  }
+}
+
 export async function testEmailMessage(toEmail: string): Promise<{ ok: boolean; sent_from: string }> {
   return await invokeComms({
     action: 'test_email',

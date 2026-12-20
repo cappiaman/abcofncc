@@ -911,6 +911,112 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // 8. DUAL-CHANNEL WHATSAPP ALERT WITH CLICKABLE REPLY DEEP-LINK
+    // Safe for approved workers (can only notify admin/secondary_admin on own expense)
+    // and admins/secondary_admins (can notify expense owner or payout recipient).
+    if (action === "notify_whatsapp_expense") {
+      if (!settings.whatsapp_phone_number_id?.trim() || !settings.whatsapp_access_token?.trim()) {
+        return jsonResponse({ ok: false, skipped: "whatsapp_not_configured" });
+      }
+
+      const expenseId = typeof body.expenseId === "string" ? body.expenseId.trim() : "";
+      const messageText = String(body.messageText || "").trim();
+      const notifyRole = body.notifyRole === "reviewers" ? "reviewers" : "users";
+      const explicitUserIds = Array.isArray(body.recipientUserIds)
+        ? body.recipientUserIds.map((id: unknown) => String(id || "").trim()).filter(Boolean)
+        : [];
+
+      if (!messageText) {
+        return jsonResponse({ ok: false, skipped: "empty_message" });
+      }
+
+      let targetIds: string[] = [];
+      if (notifyRole === "reviewers") {
+        // Any approved user may notify reviewers about an expense they own
+        if (expenseId) {
+          const { data: expRow } = await serviceClient
+            .from("expenses")
+            .select("user_id")
+            .eq("id", expenseId)
+            .single();
+          if (!canManage && (!expRow || expRow.user_id !== profile.id)) {
+            return jsonResponse({ error: "Forbidden: can only notify reviewers for your own expense." }, 403);
+          }
+        }
+        const { data: reviewers } = await serviceClient
+          .from("profiles")
+          .select("id")
+          .eq("status", "approved")
+          .in("role", ["admin", "secondary_admin"]);
+        targetIds = (reviewers || [])
+          .map((r: { id: string }) => r.id)
+          .filter((id: string) => id && id !== profile.id);
+      } else {
+        if (!canManage) {
+          return jsonResponse({ error: "Only Admin or Secondary Admin can notify team members." }, 403);
+        }
+        targetIds = explicitUserIds.filter((id) => id !== profile.id);
+      }
+
+      if (targetIds.length === 0) {
+        return jsonResponse({ ok: true, sent: [], skipped: [] });
+      }
+
+      const { data: recipients } = await serviceClient
+        .from("profiles")
+        .select("id, full_name, phone")
+        .in("id", targetIds);
+
+      const phoneNumberId = settings.whatsapp_phone_number_id.trim();
+      const waToken = settings.whatsapp_access_token.trim();
+      const sent: Array<{ userId: string; to: string; messageId: string }> = [];
+      const skipped: Array<{ userId: string; reason: string }> = [];
+
+      for (const rec of (recipients || []) as Array<{ id: string; full_name: string; phone: string }>) {
+        const toPhone = normalizePhone(rec.phone || "");
+        if (!toPhone || toPhone.length < 10) {
+          skipped.push({ userId: rec.id, reason: "no_phone" });
+          continue;
+        }
+        try {
+          const resp = await fetch(
+            `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${waToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                messaging_product: "whatsapp",
+                recipient_type: "individual",
+                to: toPhone,
+                type: "text",
+                text: { preview_url: true, body: messageText.slice(0, 1500) },
+              }),
+            }
+          );
+          const data = await resp.json();
+          if (resp.ok) {
+            sent.push({
+              userId: rec.id,
+              to: toPhone,
+              messageId: data?.messages?.[0]?.id || "",
+            });
+          } else {
+            skipped.push({
+              userId: rec.id,
+              reason: data?.error?.message || `http_${resp.status}`,
+            });
+          }
+        } catch (sendErr: any) {
+          skipped.push({ userId: rec.id, reason: sendErr?.message || "fetch_failed" });
+        }
+      }
+
+      return jsonResponse({ ok: true, sent, skipped });
+    }
+
     return jsonResponse({ error: `Unknown action: ${action}` }, 400);
   } catch (err: any) {
     console.error("integration-comms error:", err);

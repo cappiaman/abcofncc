@@ -39,6 +39,7 @@ import { SendVoucherModal } from './SendVoucherModal';
 import { RevokeVoucherModal } from './RevokeVoucherModal';
 import { EditVoucherRefModal } from './EditVoucherRefModal';
 import { generateNextDocumentNumber } from '../../lib/docNumbers';
+import { buildExpenseReplyUrl, notifyExpenseWhatsApp } from '../../lib/comms';
 import {
   BadgeIndianRupee,
   Building2,
@@ -387,6 +388,18 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         related_expense_id: exp.id,
       });
 
+      notifyExpenseWhatsApp({
+        expenseId: exp.id,
+        recipientUserIds: [exp.user_id],
+        notifyRole: 'users',
+        messageText: `Expense Approved: ${exp.receipt_code} (${formatINR(
+          exp.amount
+        )}) approved by ${approverName} and queued for settlement.\n\nView:\n${buildExpenseReplyUrl(
+          exp.id,
+          'chat'
+        )}`,
+      });
+
       onRefresh();
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to approve expense.');
@@ -438,6 +451,17 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
       });
       if (notifRows.length > 0) {
         await supabase.from('notifications').insert(notifRows);
+        Object.entries(byUser).forEach(([uid, list]) => {
+          const sum = list.reduce((s, x) => s + Number(x.amount), 0);
+          notifyExpenseWhatsApp({
+            expenseId: list[0].id,
+            recipientUserIds: [uid],
+            notifyRole: 'users',
+            messageText: `${list.length} Expense${list.length > 1 ? 's' : ''} Approved (${formatINR(
+              sum
+            )}) by ${approverName} and queued for settlement.\n\nOpen ExpenseTracker:\nhttps://abcofncc.in/`,
+          });
+        });
       }
 
       onRefresh();
@@ -705,6 +729,15 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           related_reimbursement_id: createdRmb.id,
         }));
         await supabase.from('notifications').insert(notifRows);
+        notifyExpenseWhatsApp({
+          recipientUserIds: notifyTargets,
+          notifyRole: 'users',
+          messageText: `Reimbursement Paid: ${formatINR(allocatedTotal)} (${voucherCode}) for ${
+            selectedExpenses.length
+          } expense${selectedExpenses.length > 1 ? 's' : ''} via ${paymentMethod}${
+            paymentRef.trim() ? ` (Ref: ${paymentRef.trim()})` : ''
+          }.\n\nView your payout slip:\nhttps://abcofncc.in/`,
+        });
       }
 
       triggerReimbursementSlipArchive(createdRmb.id);

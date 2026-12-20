@@ -26,6 +26,7 @@ import {
 import { compressReceiptImage } from '../../lib/imageCompression';
 import { resolveAttachmentImageSrc, useDriveImages } from '../../lib/driveImages';
 import { supabase, triggerExpenseSync, uploadReceiptFile } from '../../lib/supabase';
+import { buildExpenseReplyUrl, notifyExpenseWhatsApp } from '../../lib/comms';
 import { formatDate, formatINR } from '../../lib/utils';
 
 interface ExpenseChatModalProps {
@@ -189,7 +190,12 @@ export const ExpenseChatModal: React.FC<ExpenseChatModalProps> = ({
 
       if (msgErr) throw msgErr;
 
-      // Notify counterparties in-app so they see Chat updates in Notification Bell
+      // Notify counterparties in-app AND via free WhatsApp Cloud API with direct reply link
+      const chatReplyUrl = buildExpenseReplyUrl(expense.id, 'chat');
+      const photoNote =
+        newChatAttachments.length > 0
+          ? ` (+${newChatAttachments.length} proof photo${newChatAttachments.length > 1 ? 's' : ''})`
+          : '';
       if (canManageReimbursements && expense.user_id && expense.user_id !== user.id) {
         await supabase.from('notifications').insert({
           recipient_user_id: expense.user_id,
@@ -197,6 +203,14 @@ export const ExpenseChatModal: React.FC<ExpenseChatModalProps> = ({
           message: `${senderName}: ${cleanMsg}`,
           type: 'expense_chat',
           related_expense_id: expense.id,
+        });
+        notifyExpenseWhatsApp({
+          expenseId: expense.id,
+          recipientUserIds: [expense.user_id],
+          notifyRole: 'users',
+          messageText: `New message on ${expense.receipt_code} (${formatINR(
+            expense.amount
+          )})${photoNote}\n${senderName}: ${cleanMsg}\n\nTap to reply / upload proof:\n${chatReplyUrl}`,
         });
       } else {
         const { data: reviewers } = await supabase
@@ -217,6 +231,13 @@ export const ExpenseChatModal: React.FC<ExpenseChatModalProps> = ({
               related_expense_id: expense.id,
             }))
           );
+          notifyExpenseWhatsApp({
+            expenseId: expense.id,
+            notifyRole: 'reviewers',
+            messageText: `Expense reply on ${expense.receipt_code} (${formatINR(
+              expense.amount
+            )})${photoNote}\n${senderName}: ${cleanMsg}\n\nOpen chat:\n${chatReplyUrl}`,
+          });
         }
       }
 

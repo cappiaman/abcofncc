@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Expense, ReceiptAttachment } from '../../types';
 import { resolveAttachmentImageSrc, useDriveImages } from '../../lib/driveImages';
 import { supabase, triggerExpenseSync, uploadReceiptFile } from '../../lib/supabase';
+import { buildExpenseReplyUrl, notifyExpenseWhatsApp } from '../../lib/comms';
 import { compressReceiptImage } from '../../lib/imageCompression';
 import { formatDate, formatINR } from '../../lib/utils';
 import {
@@ -124,9 +125,16 @@ export const ExpenseClarificationModal: React.FC<ExpenseClarificationModalProps>
         related_expense_id: expense.id,
       });
 
+      const replyUrl = buildExpenseReplyUrl(expense.id, 'clarify');
       const waMsg = `Hi ${submitterName}, please check expense ${expense.receipt_code} (${formatINR(
         expense.amount
-      )} - ${expense.description}). ${reviewerName} requested: "${adminNote.trim()}". Please reply and upload proof in ExpenseTracker (abcofncc.in).`;
+      )} - ${expense.description}). ${reviewerName} requested: "${adminNote.trim()}".\n\nTap here to reply & upload proof:\n${replyUrl}`;
+      notifyExpenseWhatsApp({
+        expenseId: expense.id,
+        recipientUserIds: [expense.user_id],
+        notifyRole: 'users',
+        messageText: waMsg,
+      });
       setSentWhatsAppInfo(waMsg);
       onUpdated();
     } catch (err: any) {
@@ -197,6 +205,14 @@ export const ExpenseClarificationModal: React.FC<ExpenseClarificationModalProps>
           }));
         if (rows.length > 0) {
           await supabase.from('notifications').insert(rows);
+          const replyUrl = buildExpenseReplyUrl(expense.id, 'clarify');
+          notifyExpenseWhatsApp({
+            expenseId: expense.id,
+            notifyRole: 'reviewers',
+            messageText: `Proof Uploaded for ${expense.receipt_code} by ${submitterName}${
+              newFiles.length > 0 ? ` (+${newFiles.length} photo${newFiles.length > 1 ? 's' : ''})` : ''
+            }: "${workerReply.trim() || 'Uploaded requested proof'}".\n\nReview here:\n${replyUrl}`,
+          });
         }
       }
 
@@ -232,6 +248,16 @@ export const ExpenseClarificationModal: React.FC<ExpenseClarificationModalProps>
         message: `${reviewerName} verified your proofs and cleared ${expense.receipt_code} for settlement.`,
         type: 'expense_approved',
         related_expense_id: expense.id,
+      });
+
+      const replyUrl = buildExpenseReplyUrl(expense.id, 'chat');
+      notifyExpenseWhatsApp({
+        expenseId: expense.id,
+        recipientUserIds: [expense.user_id],
+        notifyRole: 'users',
+        messageText: `Expense Cleared: ${expense.receipt_code} (${formatINR(
+          expense.amount
+        )}) was verified & approved by ${reviewerName} for settlement.\n\nView details:\n${replyUrl}`,
       });
 
       onUpdated();

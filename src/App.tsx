@@ -276,6 +276,33 @@ const MainContent: React.FC = () => {
     (e) => user?.id && e.user_id === user.id && e.review_status === 'disapproved'
   );
 
+  // Deep-link support: opening `https://abcofncc.in/?expense=<id>&open=chat|clarify`
+  // from a WhatsApp correction alert lands directly on that expense's reply/proof modal.
+  useEffect(() => {
+    if (!user || isLoading || expenses.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const expenseId = params.get('expense');
+    const openMode = params.get('open');
+    if (!expenseId) return;
+
+    const match = expenses.find((e) => e.id === expenseId);
+    if (match) {
+      if (openMode === 'chat') {
+        setChattingExpense(match);
+      } else {
+        setClarifyingExpense(match);
+      }
+      params.delete('expense');
+      params.delete('open');
+      const nextSearch = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`
+      );
+    }
+  }, [user, isLoading, expenses]);
+
   // Ensure active tab is always allowed for the current signed-in user/role (even when switching accounts in the same tab)
   useEffect(() => {
     if (!user || isLoading || !profile) return;

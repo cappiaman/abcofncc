@@ -18,6 +18,7 @@ import {
   HeartPulse,
   History,
   MapPin,
+  MessageCircle,
   Paperclip,
   Phone,
   RefreshCw,
@@ -37,6 +38,7 @@ import {
 } from '../../types';
 import { supabase } from '../../lib/supabase';
 import { generateReimbursementPdf } from '../../lib/reimbursementPdf';
+import { buildActivateWhatsAppAlertsUrl } from '../../lib/comms';
 import { formatDate, formatINR, getExpenseProjectIds, getTodayDateStr } from '../../lib/utils';
 import { ReceiptPreviewModal } from '../Expenses/ReceiptPreviewModal';
 
@@ -462,6 +464,39 @@ export const MyAccountPanel: React.FC<MyAccountPanelProps> = ({
             <div className="text-[10px] text-slate-400">Assigned / Active</div>
           </div>
         </div>
+      </div>
+
+      {/* Free Official WhatsApp Alerts Banner (1-Tap 24h Window Activation) */}
+      <div className="rounded-2xl p-3.5 sm:p-4 bg-emerald-500/10 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0">
+            <MessageCircle className="w-4 h-4 text-emerald-400" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs sm:text-sm font-bold text-white">
+              Free Official WhatsApp Alerts &amp; PDF Slips (ABC of NCC • +91 87663 34509)
+            </div>
+            <p className="text-[11px] text-slate-300 mt-0.5">
+              Tap once to send <strong>&quot;Hi&quot;</strong> on WhatsApp so you receive instant
+              correction links, approval alerts, and PDF slips free for 24 hours.
+              {!profile?.phone && (
+                <span className="text-amber-300">
+                  {' '}
+                  Make sure your phone number is saved in your profile below.
+                </span>
+              )}
+            </p>
+          </div>
+        </div>
+        <a
+          href={buildActivateWhatsAppAlertsUrl()}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+        >
+          <MessageCircle className="w-3.5 h-3.5" />
+          <span>Activate WhatsApp Alerts</span>
+        </a>
       </div>
 
       {/* Attendance & Worked Days + HR Official Snapshot */}
