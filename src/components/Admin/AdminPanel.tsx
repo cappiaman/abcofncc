@@ -43,8 +43,10 @@ import {
   Search,
   Mail,
   Phone,
+  Briefcase,
 } from 'lucide-react';
 import { IntegrationsPanel } from './IntegrationsPanel';
+import { HrEditModal } from './HrEditModal';
 
 export type AdminSubTab = 'users' | 'categories' | 'companies' | 'integrations' | 'csv';
 
@@ -83,6 +85,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [userActionMsg, setUserActionMsg] = useState<string | null>(null);
   const [phoneDrafts, setPhoneDrafts] = useState<Record<string, string>>({});
   const [savingPhoneId, setSavingPhoneId] = useState<string | null>(null);
+  const [editingHrEmployee, setEditingHrEmployee] = useState<Profile | null>(null);
 
   // Category & Sub-Category Editor State
   const effectiveCategories =
@@ -825,8 +828,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       )}
                     </div>
 
-                    {!isCurrentUser && (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditingHrEmployee(p)}
+                        className="py-1 px-2 rounded-lg bg-slate-900 border border-sky-500/40 text-sky-300 font-medium text-[11px] inline-flex items-center gap-1"
+                      >
+                        <Briefcase className="w-3 h-3" />
+                        <span>HR</span>
+                      </button>
+                      {!isCurrentUser && (
+                        <>
                         {p.status === 'pending' && (
                           <>
                             <button
@@ -877,8 +889,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             Re-activate
                           </button>
                         )}
-                      </div>
-                    )}
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -961,10 +974,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-slate-400">{formatDate(p.created_at)}</td>
+                      <td className="py-3 px-3 text-slate-400">
+                        <div>{formatDate(p.joining_date || p.created_at)}</div>
+                        {(p.employee_code || p.designation) && (
+                          <div className="text-[10px] text-sky-400 truncate max-w-[140px]">
+                            {[p.employee_code, p.designation].filter(Boolean).join(' • ')}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-3 px-3 text-right">
-                        {!isCurrentUser ? (
-                          <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingHrEmployee(p)}
+                            className="py-1 px-2 rounded-lg bg-slate-950 border border-sky-500/40 hover:border-sky-400 text-sky-300 text-[11px] font-medium inline-flex items-center gap-1"
+                            title="Edit HR Record & Joining Date"
+                          >
+                            <Briefcase className="w-3 h-3" />
+                            <span>HR</span>
+                          </button>
+                          {!isCurrentUser ? (
+                            <>
                             {p.status === 'pending' && (
                               <div className="flex items-center gap-1.5">
                                 <button
@@ -1018,10 +1048,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 Re-activate
                               </button>
                             )}
-                          </div>
+                          </>
                         ) : (
-                          <span className="text-slate-500 text-[11px]">Admin (Self)</span>
+                          <span className="text-slate-500 text-[11px]">Admin</span>
                         )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1928,6 +1959,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           )}
         </div>
       )}
+
+      <HrEditModal
+        employee={editingHrEmployee}
+        onClose={() => setEditingHrEmployee(null)}
+        onSaved={loadProfiles}
+      />
     </div>
   );
 };

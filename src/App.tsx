@@ -17,6 +17,7 @@ import { SummaryDashboard } from './components/Summary/SummaryDashboard';
 import { ReimbursementPanel } from './components/Reimbursements/ReimbursementPanel';
 import { ReimbursementHistory } from './components/Reimbursements/ReimbursementHistory';
 import { CAPanel } from './components/CA/CAPanel';
+import { MyAccountPanel } from './components/Account/MyAccountPanel';
 import { ExpenseClarificationModal } from './components/Expenses/ExpenseClarificationModal';
 import { AdminPanel, AdminSubTab } from './components/Admin/AdminPanel';
 import {
@@ -566,6 +567,16 @@ const MainContent: React.FC = () => {
           onOpenReimbursements={() => setActiveTab('reimbursements')}
           onOpenReimbursementHistory={() => setActiveTab('reimbursement_history')}
           onOpenCaPanel={() => setActiveTab('ca_panel')}
+        />
+      )}
+
+      {activeTab === 'account' && (
+        <MyAccountPanel
+          expenses={expenses}
+          reimbursements={reimbursements}
+          projects={projects}
+          companies={companies}
+          onOpenReimbursementHistory={() => setActiveTab('reimbursement_history')}
         />
       )}
 

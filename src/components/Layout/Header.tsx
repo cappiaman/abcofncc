@@ -20,6 +20,7 @@ import {
   FileDown,
   Sun,
   Moon,
+  UserCheck,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -345,16 +346,24 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Profile & Logout */}
-          <div className="flex items-center gap-2 border-l border-slate-800 pl-2 sm:pl-3">
-            <div className="text-right hidden md:block">
-              <div className="text-xs font-semibold text-white truncate max-w-[130px]">
-                {profile?.full_name || 'Member'}
+          {/* Profile -> My Account & Logout */}
+          <div className="flex items-center gap-1.5 sm:gap-2 border-l border-slate-800 pl-2 sm:pl-3">
+            <button
+              type="button"
+              onClick={() => onTabChange?.('account')}
+              title="Open My Account & HR Profile"
+              className="px-2 py-1 rounded-xl hover:bg-slate-800/70 border border-transparent hover:border-sky-500/40 flex items-center gap-1.5 text-left transition-colors"
+            >
+              <UserCheck className="w-4 h-4 text-sky-400 shrink-0 md:hidden" />
+              <div className="text-right hidden md:block">
+                <div className="text-xs font-semibold text-white truncate max-w-[130px]">
+                  {profile?.full_name || 'Member'}
+                </div>
+                <div className="text-[10px] text-sky-400 truncate max-w-[130px]">
+                  My Account &amp; HR →
+                </div>
               </div>
-              <div className="text-[10px] text-slate-400 truncate max-w-[130px]">
-                {profile?.email}
-              </div>
-            </div>
+            </button>
 
             <button
               onClick={signOut}

@@ -16,6 +16,7 @@ import {
   BadgeIndianRupee,
   FileCheck2,
   Landmark,
+  UserCheck,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -62,6 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : []),
     { id: 'projects' as NavTab, label: 'Projects', description: 'Clients, Budgets & Spending', icon: FolderKanban },
     { id: 'summary' as NavTab, label: 'Summary & Reports', description: 'Reimbursements & Breakdown', icon: BarChart3 },
+    { id: 'account' as NavTab, label: 'My Account & HR', description: 'Joining, Worked Days & Bank/UPI', icon: UserCheck },
     ...(isAdmin
       ? [{ id: 'admin' as NavTab, label: 'Admin Dashboard', description: 'Users, Roles & Companies', icon: ShieldCheck }]
       : []),

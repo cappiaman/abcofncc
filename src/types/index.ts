@@ -12,8 +12,36 @@ export interface Profile {
   phone?: string;
   role: UserRole;
   status: UserStatus;
+  employee_code?: string;
+  designation?: string;
+  department?: string;
+  joining_date?: string | null;
+  employment_type?: string;
+  work_location?: string;
+  reporting_manager?: string;
+  emergency_contact_name?: string;
+  emergency_contact_phone?: string;
+  pan_number?: string;
+  aadhaar_last4?: string;
+  bank_account_last4?: string;
+  bank_ifsc?: string;
+  upi_id?: string;
+  blood_group?: string;
+  date_of_birth?: string | null;
+  address?: string;
+  hr_notes?: string;
+  working_days_override?: number | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface AttendanceLog {
+  id: string;
+  user_id: string;
+  work_date: string;
+  status: 'present' | 'half_day' | 'wfh' | 'leave';
+  note?: string;
+  created_at: string;
 }
 
 export interface Company {
