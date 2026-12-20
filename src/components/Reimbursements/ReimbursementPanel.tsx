@@ -1669,8 +1669,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
 
                 return (
                   <div key={rmb.id} className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="space-y-1 min-w-0">
+                    <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono text-xs font-bold text-sky-400">
                             {rmb.voucher_code}
@@ -1707,7 +1707,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2">
                         {(rmb.payment_slip_drive_url || rmb.payment_slip_path) && (
                           <button
                             type="button"
@@ -1765,6 +1765,18 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                         >
                           <Send className="w-3.5 h-3.5" />
                           <span>Send to Worker</span>
+                        </a>
+
+                        <a
+                          href={`https://wa.me/${(comp?.ca_phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(
+                            shareBody
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>WhatsApp</span>
                         </a>
                       </div>
                     </div>
