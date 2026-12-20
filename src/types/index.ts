@@ -170,7 +170,8 @@ export interface Expense {
   drive_file_url?: string;
   receipt_attachments?: ReceiptAttachment[];
   reimbursement_id?: string | null;
-  reimbursement_status?: 'unpaid' | 'reimbursed';
+  reimbursement_status?: 'unpaid' | 'partial' | 'reimbursed';
+  reimbursed_amount?: number;
   sync_status: SyncStatus;
   sync_error?: string | null;
   created_at: string;
@@ -241,6 +242,15 @@ export type RecipientCategoryLabel =
   | 'Client'
   | 'Vendor';
 
+export interface ReimbursementAllocation {
+  expense_id: string;
+  receipt_code: string;
+  allocated_amount: number;
+  previous_reimbursed: number;
+  bill_amount: number;
+  status: 'partial' | 'reimbursed';
+}
+
 export interface Reimbursement {
   id: string;
   voucher_code: string;
@@ -254,6 +264,7 @@ export interface Reimbursement {
   total_amount: number;
   expense_count: number;
   expense_ids: string[];
+  allocations?: ReimbursementAllocation[];
   payment_date: string;
   payment_method: string;
   paid_from: string;

@@ -475,6 +475,11 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                         Reimbursed
                       </span>
                     )}
+                    {exp.reimbursement_status === 'partial' && (
+                      <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">
+                        Partial {formatINR(exp.reimbursed_amount || 0)}
+                      </span>
+                    )}
                     {linkedProjects.map((proj) => (
                       <span
                         key={proj.id}
@@ -625,6 +630,11 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                           {exp.reimbursement_status === 'reimbursed' && (
                             <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold">
                               Reimbursed
+                            </span>
+                          )}
+                          {exp.reimbursement_status === 'partial' && (
+                            <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-semibold">
+                              Partial {formatINR(exp.reimbursed_amount || 0)}
                             </span>
                           )}
                         </td>

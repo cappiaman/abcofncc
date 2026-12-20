@@ -222,6 +222,10 @@ export async function generateReimbursementPdf({
   doc.text('Itemized Expenses Settled', margin, cursorY);
   cursorY += 3;
 
+  const allocMap = new Map(
+    (reimbursement.allocations || []).map((a) => [a.expense_id, a])
+  );
+
   autoTable(doc, {
     startY: cursorY,
     margin: { left: margin, right: margin },
@@ -232,17 +236,22 @@ export async function generateReimbursementPdf({
       fontSize: 8,
     },
     bodyStyles: {
-      fontSize: 7.8,
+      fontSize: 7.6,
       textColor: [30, 41, 59],
       cellPadding: 2.2,
     },
     alternateRowStyles: {
       fillColor: [248, 250, 252],
     },
-    head: [['#', 'Receipt Code', 'Date', 'Category', 'Merchant & Description', 'Ref / UTR', 'SS', 'Amount']],
+    head: [['#', 'Receipt Code', 'Date', 'Category', 'Merchant & Description', 'Ref / UTR', 'Status', 'Paid Amount']],
     body: [
       ...expenses.map((exp, idx) => {
-        const atts = getExpenseAttachments(exp);
+        const alloc = allocMap.get(exp.id);
+        const paidForThis = alloc ? alloc.allocated_amount : Number(exp.amount);
+        const statusStr =
+          alloc && alloc.status === 'partial'
+            ? `Partial\n(${formatPdfINR(exp.amount)})`
+            : 'Settled';
         const catStr = exp.sub_category ? `${exp.category}\n(${exp.sub_category})` : exp.category;
         const descStr = exp.merchant_or_payee
           ? `${exp.merchant_or_payee} — ${exp.description}`
@@ -252,10 +261,10 @@ export async function generateReimbursementPdf({
           exp.receipt_code,
           formatDate(exp.expense_date),
           catStr,
-          descStr.slice(0, 90),
+          descStr.slice(0, 85),
           exp.payment_id || '-',
-          String(atts.length),
-          formatPdfINR(exp.amount),
+          statusStr,
+          formatPdfINR(paidForThis),
         ];
       }),
       [

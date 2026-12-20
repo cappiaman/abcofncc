@@ -157,6 +157,110 @@ const SHEET_HEADERS = [
   "Last Updated",
 ];
 
+/** Resolve active tab title and numeric sheetId for a spreadsheet. */
+async function resolveSheetTabAndGid(
+  sheetId: string,
+  preferredTab: string,
+  accessToken: string
+): Promise<{ tabName: string; sheetGid: number }> {
+  let tabName = preferredTab || "Expenses";
+  let sheetGid = 0;
+  try {
+    const metaRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}?fields=sheets.properties`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (metaRes.ok) {
+      const metaData = await metaRes.json();
+      const sheets = metaData.sheets || [];
+      let chosen = sheets.find((s: any) => s.properties?.title === tabName);
+      if (!chosen) chosen = sheets.find((s: any) => s.properties?.title === "Sheet1");
+      if (!chosen && sheets.length > 0) chosen = sheets[0];
+      if (chosen?.properties) {
+        tabName = chosen.properties.title || tabName;
+        sheetGid = chosen.properties.sheetId ?? 0;
+      }
+    }
+  } catch (e) {
+    console.warn("Could not inspect sheet metadata:", e);
+  }
+  return { tabName, sheetGid };
+}
+
+/** Highlight reimbursed (green) or partially reimbursed (amber) rows in Google Sheets. */
+async function highlightSheetRowsByReceiptCode(
+  sheetId: string,
+  preferredTab: string,
+  greenCodes: string[],
+  partialCodes: string[],
+  accessToken: string
+): Promise<number> {
+  const greenSet = new Set(greenCodes.map((c) => c.trim()).filter(Boolean));
+  const partialSet = new Set(partialCodes.map((c) => c.trim()).filter(Boolean));
+  if (greenSet.size === 0 && partialSet.size === 0) return 0;
+
+  const { tabName, sheetGid } = await resolveSheetTabAndGid(sheetId, preferredTab, accessToken);
+  const colARes = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${encodeURIComponent(tabName)}!A:A`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!colARes.ok) {
+    throw new Error(`Failed to read Google Sheet Column A: ${await colARes.text()}`);
+  }
+  const colAData = await colARes.json();
+  const rows: string[][] = colAData.values || [];
+
+  const requests: any[] = [];
+  for (let r = 1; r < rows.length; r++) {
+    const code = rows[r]?.[0]?.trim();
+    if (!code) continue;
+    const isGreen = greenSet.has(code);
+    const isPartial = !isGreen && partialSet.has(code);
+    if (!isGreen && !isPartial) continue;
+
+    requests.push({
+      repeatCell: {
+        range: {
+          sheetId: sheetGid,
+          startRowIndex: r,
+          endRowIndex: r + 1,
+          startColumnIndex: 0,
+          endColumnIndex: 13,
+        },
+        cell: {
+          userEnteredFormat: {
+            backgroundColor: isGreen
+              ? { red: 0.80, green: 0.96, blue: 0.84 }
+              : { red: 1.0, green: 0.95, blue: 0.78 },
+            textFormat: {
+              foregroundColor: { red: 0.06, green: 0.09, blue: 0.16 },
+            },
+          },
+        },
+        fields: "userEnteredFormat(backgroundColor,textFormat.foregroundColor)",
+      },
+    });
+  }
+
+  if (requests.length === 0) return 0;
+
+  const batchRes = await fetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}:batchUpdate`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ requests }),
+    }
+  );
+  if (!batchRes.ok) {
+    throw new Error(`Failed to highlight Google Sheet rows: ${await batchRes.text()}`);
+  }
+  return requests.length;
+}
+
 /** Delete all rows matching receiptCode in Column A (descending index order). */
 async function deleteSheetRowsByReceiptCode(
   sheetId: string,
@@ -290,10 +394,52 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json();
-    const { action, expense_id, old_company_id, receipt_code, company_id, reimbursement_id, file_ids } = body;
+    const {
+      action,
+      expense_id,
+      old_company_id,
+      receipt_code,
+      company_id,
+      reimbursement_id,
+      file_ids,
+      green_codes,
+      partial_codes,
+    } = body;
     parsedExpenseId = expense_id;
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
     const driveWebAppUrl = Deno.env.get("GOOGLE_DRIVE_WEB_APP_URL") || DEFAULT_DRIVE_WEB_APP_URL;
+
+    if (action === "mark_reimbursed_rows") {
+      if (!company_id) {
+        return new Response(
+          JSON.stringify({ error: "Missing 'company_id' parameter." }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      const { data: comp } = await supabase
+        .from("companies")
+        .select("google_sheet_id, sheet_tab_name")
+        .eq("id", company_id)
+        .single();
+
+      let highlightedRows = 0;
+      if (comp?.google_sheet_id) {
+        const accessToken = await getGoogleAccessToken(serviceAccount);
+        highlightedRows = await highlightSheetRowsByReceiptCode(
+          comp.google_sheet_id,
+          comp.sheet_tab_name || "Expenses",
+          Array.isArray(green_codes) ? green_codes : [],
+          Array.isArray(partial_codes) ? partial_codes : [],
+          accessToken
+        );
+      }
+
+      return new Response(
+        JSON.stringify({ success: true, highlighted_rows: highlightedRows }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     if (action === "fetch_drive_images") {
       const ids: string[] = Array.isArray(file_ids)
@@ -742,6 +888,21 @@ Deno.serve(async (req: Request) => {
         );
       } catch (sortErr) {
         console.error("Sheet chronological sorting warning:", sortErr);
+      }
+
+      // Preserve green / amber reimbursement highlight after chronological sort
+      if (expense.reimbursement_status === "reimbursed" || expense.reimbursement_status === "partial") {
+        try {
+          await highlightSheetRowsByReceiptCode(
+            sheetId,
+            tabName,
+            expense.reimbursement_status === "reimbursed" ? [expense.receipt_code] : [],
+            expense.reimbursement_status === "partial" ? [expense.receipt_code] : [],
+            accessToken
+          );
+        } catch (hlErr) {
+          console.warn("Reimbursement row highlight warning:", hlErr);
+        }
       }
     }
 

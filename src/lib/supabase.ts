@@ -179,3 +179,19 @@ export async function fetchDriveImagesBase64(
   }
   return {};
 }
+
+/**
+ * Highlight settled expense rows GREEN (and partial rows AMBER) in the company Google Sheet
+ */
+export async function triggerMarkReimbursedSheetRows(
+  companyId: string,
+  greenCodes: string[],
+  partialCodes: string[] = []
+) {
+  return invokeSyncExpense({
+    action: 'mark_reimbursed_rows',
+    company_id: companyId,
+    green_codes: greenCodes,
+    partial_codes: partialCodes,
+  });
+}

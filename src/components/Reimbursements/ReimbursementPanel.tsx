@@ -1,9 +1,9 @@
 // ==============================================================================
 // REIMBURSEMENT SETTLEMENT PANEL (Admin & Secondary Admin)
 // - View owed amounts by team member (Gourav, etc.) or partner/worker/labor
-// - Select individual or multiple pending expenses to settle
+// - Enter payout amount to auto-allocate FIFO across pending bills OR check manually
 // - View ALL attached screenshots inline & fullscreen per expense
-// - Attach payout payment slip, approve settlement, archive slip to Drive
+// - Attach payout payment slip, approve settlement, mark Google Sheet rows GREEN
 // - Generate CA-ready itemized PDF with all screenshots & notify recipient
 // ==============================================================================
 
@@ -19,11 +19,13 @@ import {
   ReceiptAttachment,
   RecipientCategoryLabel,
   Reimbursement,
+  ReimbursementAllocation,
 } from '../../types';
 import {
   getNextReimbursementCode,
   getReceiptImageUrl,
   supabase,
+  triggerMarkReimbursedSheetRows,
   triggerReimbursementSlipArchive,
   uploadReceiptFile,
 } from '../../lib/supabase';
@@ -51,6 +53,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  Sparkles,
   Upload,
   User,
   Users,
@@ -73,10 +76,77 @@ const RECIPIENT_CATEGORIES: RecipientCategoryLabel[] = [
   'Vendor',
 ];
 
+function getRemainingDue(exp: Expense): number {
+  return Math.max(0, Number((Number(exp.amount) - Number(exp.reimbursed_amount || 0)).toFixed(2)));
+}
+
 function getAttachmentPreviewUrl(att: ReceiptAttachment): string {
   if (att.path) return getReceiptImageUrl(att.path);
   if (att.drive_file_id) return `https://drive.google.com/thumbnail?id=${att.drive_file_id}&sz=w800`;
   return '';
+}
+
+/**
+ * Allocate an entered payout amount across unpaid/partial expenses:
+ * 1) Prefers an exact oldest-first subset sum match if <= 22 bills match within 1 paisa
+ * 2) Otherwise greedily allocates FIFO (oldest first), allowing final partial allocation
+ */
+function allocateAmountToExpenses(
+  candidates: Expense[],
+  targetAmount: number
+): Record<string, number> {
+  if (targetAmount <= 0 || candidates.length === 0) return {};
+
+  const sorted = [...candidates].sort((a, b) => {
+    const d = a.expense_date.localeCompare(b.expense_date);
+    if (d !== 0) return d;
+    return (a.expense_time || '').localeCompare(b.expense_time || '');
+  });
+
+  const targetPaise = Math.round(targetAmount * 100);
+
+  // Exact subset match (search first 22 oldest bills)
+  const limited = sorted.slice(0, 22);
+  const subsetAlloc: number[] = [];
+  let foundExact = false;
+
+  const findExact = (idx: number, remainingPaise: number): boolean => {
+    if (Math.abs(remainingPaise) <= 1) return true;
+    if (remainingPaise < 0 || idx >= limited.length) return false;
+    const duePaise = Math.round(getRemainingDue(limited[idx]) * 100);
+    if (duePaise > 0 && duePaise <= remainingPaise + 1) {
+      subsetAlloc.push(idx);
+      if (findExact(idx + 1, remainingPaise - duePaise)) return true;
+      subsetAlloc.pop();
+    }
+    return findExact(idx + 1, remainingPaise);
+  };
+
+  if (limited.length > 0 && targetPaise > 0) {
+    foundExact = findExact(0, targetPaise);
+  }
+
+  const allocationMap: Record<string, number> = {};
+  if (foundExact && subsetAlloc.length > 0) {
+    for (const i of subsetAlloc) {
+      const exp = limited[i];
+      allocationMap[exp.id] = getRemainingDue(exp);
+    }
+    return allocationMap;
+  }
+
+  // Greedy FIFO allocation (with partial allocation on last covered bill if needed)
+  let remainingToAllocate = targetAmount;
+  for (const exp of sorted) {
+    if (remainingToAllocate <= 0.009) break;
+    const due = getRemainingDue(exp);
+    if (due <= 0) continue;
+    const take = Math.min(due, remainingToAllocate);
+    allocationMap[exp.id] = Number(take.toFixed(2));
+    remainingToAllocate = Number((remainingToAllocate - take).toFixed(2));
+  }
+
+  return allocationMap;
 }
 
 export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
@@ -94,9 +164,10 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
 
   // Filters & Selection
   const [companyFilter, setCompanyFilter] = useState<string>(selectedCompanyId || '');
-  const [personFilter, setPersonFilter] = useState<string>('all'); // 'all' or user_id
+  const [personFilter, setPersonFilter] = useState<string>('all');
   const [includeCompanyPaid, setIncludeCompanyPaid] = useState<boolean>(false);
-  const [selectedExpenseIds, setSelectedExpenseIds] = useState<string[]>([]);
+  const [allocationMap, setAllocationMap] = useState<Record<string, number>>({});
+  const [payoutAmountInput, setPayoutAmountInput] = useState<string>('');
 
   // Settlement Form
   const [recipientType, setRecipientType] = useState<RecipientCategoryLabel>('Team Member');
@@ -119,10 +190,11 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     reimbursement: Reimbursement;
     expenses: Expense[];
     slipLocalUrl?: string;
+    sheetMarked?: number;
   } | null>(null);
   const [generatingPdfId, setGeneratingPdfId] = useState<string | null>(null);
 
-  // Lightbox Gallery for inspecting ALL screenshots per expense or payout slip
+  // Lightbox Gallery
   const [galleryState, setGalleryState] = useState<{
     title: string;
     subtitle: string;
@@ -130,7 +202,6 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     index: number;
   } | null>(null);
 
-  // Load approved team profiles so we can pick people even by profile
   useEffect(() => {
     supabase
       .from('profiles')
@@ -146,10 +217,11 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     setCompanyFilter(selectedCompanyId || '');
   }, [selectedCompanyId]);
 
-  // All unsettled reimbursable expenses
+  // All unsettled or partially settled reimbursable expenses
   const unsettledExpenses = useMemo(() => {
     return expenses.filter((exp) => {
-      if (exp.reimbursement_status === 'reimbursed' || exp.reimbursement_id) return false;
+      const remaining = getRemainingDue(exp);
+      if (exp.reimbursement_status === 'reimbursed' || remaining <= 0.009) return false;
       if (companyFilter && exp.company_id !== companyFilter) return false;
       if (!includeCompanyPaid) {
         return exp.paid_from === 'Personal Account' || exp.paid_from === 'Personal Cash';
@@ -180,7 +252,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           latestDate: exp.expense_date,
         };
       }
-      map[uid].total += Number(exp.amount);
+      map[uid].total += getRemainingDue(exp);
       map[uid].count += 1;
       if (exp.expense_date > map[uid].latestDate) {
         map[uid].latestDate = exp.expense_date;
@@ -190,16 +262,15 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     return Object.values(map).sort((a, b) => b.total - a.total);
   }, [unsettledExpenses, profiles]);
 
-  // Filtered expenses for the currently selected person
   const visibleUnsettledExpenses = useMemo(() => {
     if (personFilter === 'all') return unsettledExpenses;
     return unsettledExpenses.filter((e) => e.user_id === personFilter);
   }, [unsettledExpenses, personFilter]);
 
-  // Sync recipient fields when selecting a person filter
   const handleSelectPerson = (targetUserId: string) => {
     setPersonFilter(targetUserId);
-    setSelectedExpenseIds([]);
+    setAllocationMap({});
+    setPayoutAmountInput('');
     if (targetUserId === 'all') {
       setRecipientUserId('');
       setRecipientName('');
@@ -215,28 +286,40 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   };
 
   const selectedExpenses = useMemo(() => {
-    const idSet = new Set(selectedExpenseIds);
-    return visibleUnsettledExpenses.filter((e) => idSet.has(e.id));
-  }, [visibleUnsettledExpenses, selectedExpenseIds]);
+    return visibleUnsettledExpenses.filter((e) => (allocationMap[e.id] || 0) > 0);
+  }, [visibleUnsettledExpenses, allocationMap]);
 
-  const selectedTotal = useMemo(
-    () => selectedExpenses.reduce((sum, e) => sum + Number(e.amount), 0),
-    [selectedExpenses]
+  const allocatedTotal = useMemo(
+    () =>
+      Object.values(allocationMap).reduce((sum, val) => sum + Number(val || 0), 0),
+    [allocationMap]
   );
 
-  const toggleExpense = (id: string) => {
-    setSelectedExpenseIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
+  const toggleExpense = (exp: Expense) => {
+    const next = { ...allocationMap };
+    if ((next[exp.id] || 0) > 0) {
+      delete next[exp.id];
+    } else {
+      next[exp.id] = getRemainingDue(exp);
+    }
+    setAllocationMap(next);
+    const newSum = Object.values(next).reduce((s, v) => s + v, 0);
+    setPayoutAmountInput(newSum > 0 ? newSum.toFixed(2) : '');
   };
 
   const selectAllVisible = () => {
-    if (selectedExpenseIds.length === visibleUnsettledExpenses.length) {
-      setSelectedExpenseIds([]);
+    if (selectedExpenses.length === visibleUnsettledExpenses.length && visibleUnsettledExpenses.length > 0) {
+      setAllocationMap({});
+      setPayoutAmountInput('');
     } else {
-      const ids = visibleUnsettledExpenses.map((e) => e.id);
-      setSelectedExpenseIds(ids);
-      // Auto-fill recipient if all visible expenses belong to one team member
+      const next: Record<string, number> = {};
+      visibleUnsettledExpenses.forEach((exp) => {
+        next[exp.id] = getRemainingDue(exp);
+      });
+      setAllocationMap(next);
+      const newSum = Object.values(next).reduce((s, v) => s + v, 0);
+      setPayoutAmountInput(newSum > 0 ? newSum.toFixed(2) : '');
+
       const uniqueUsers = Array.from(new Set(visibleUnsettledExpenses.map((e) => e.user_id)));
       if (uniqueUsers.length === 1 && !recipientName.trim()) {
         const uid = uniqueUsers[0];
@@ -246,6 +329,32 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           setRecipientName(match.name);
           setRecipientEmail(match.email);
         }
+      }
+    }
+  };
+
+  const handleAutoAllocate = () => {
+    setErrorMsg(null);
+    const amt = parseFloat(payoutAmountInput);
+    if (isNaN(amt) || amt <= 0) {
+      setErrorMsg('Enter the amount you paid (e.g. 3000) to auto-allocate to pending transactions.');
+      return;
+    }
+    const nextMap = allocateAmountToExpenses(visibleUnsettledExpenses, amt);
+    setAllocationMap(nextMap);
+
+    // Auto-detect single recipient if not set
+    const pickedIds = new Set(Object.keys(nextMap));
+    const pickedUsers = Array.from(
+      new Set(visibleUnsettledExpenses.filter((e) => pickedIds.has(e.id)).map((e) => e.user_id))
+    );
+    if (pickedUsers.length === 1 && !recipientName.trim()) {
+      const uid = pickedUsers[0];
+      const match = peopleOwed.find((p) => p.userId === uid);
+      if (match) {
+        setRecipientUserId(uid);
+        setRecipientName(match.name);
+        setRecipientEmail(match.email);
       }
     }
   };
@@ -274,8 +383,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
       setErrorMsg('You must be signed in.');
       return;
     }
-    if (selectedExpenses.length === 0) {
-      setErrorMsg('Select at least one pending expense to reimburse.');
+    if (selectedExpenses.length === 0 || allocatedTotal <= 0) {
+      setErrorMsg('Select expenses or use Auto-Allocate before approving.');
       return;
     }
     const finalRecipientName = recipientName.trim();
@@ -288,13 +397,23 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
       return;
     }
 
-    // Determine target company from selected expenses or active filter
+    const enteredAmt = parseFloat(payoutAmountInput);
+    const finalTotalAmount = !isNaN(enteredAmt) && enteredAmt > 0 ? enteredAmt : allocatedTotal;
+    if (Math.abs(finalTotalAmount - allocatedTotal) > 0.5 && allocatedTotal < finalTotalAmount) {
+      // Proceed only when allocated matches or exceeds, OR allow exact allocated
+      setErrorMsg(
+        `Entered payout (${formatINR(finalTotalAmount)}) exceeds selected expenses (${formatINR(
+          allocatedTotal
+        )}). Click Auto-Allocate or select more bills to allocate the full amount.`
+      );
+      return;
+    }
+
     const targetCompanyId =
       companyFilter || selectedExpenses[0].company_id || effectiveCompanies[0].id;
     const companyObj =
       effectiveCompanies.find((c) => c.id === targetCompanyId) || effectiveCompanies[0];
 
-    // Resolve recipient_user_id if one person submitted selected expenses
     const uniqueSubmitters = Array.from(new Set(selectedExpenses.map((x) => x.user_id)));
     const resolvedRecipientUserId =
       recipientUserId || (uniqueSubmitters.length === 1 ? uniqueSubmitters[0] : '');
@@ -309,6 +428,22 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
       );
 
       const expenseIdList = selectedExpenses.map((x) => x.id);
+      const allocations: ReimbursementAllocation[] = selectedExpenses.map((exp) => {
+        const allocated = Number((allocationMap[exp.id] || 0).toFixed(2));
+        const prevReimb = Number(exp.reimbursed_amount || 0);
+        const totalAfter = Number((prevReimb + allocated).toFixed(2));
+        const billAmt = Number(exp.amount);
+        const status: 'partial' | 'reimbursed' =
+          totalAfter >= billAmt - 0.01 ? 'reimbursed' : 'partial';
+        return {
+          expense_id: exp.id,
+          receipt_code: exp.receipt_code,
+          allocated_amount: allocated,
+          previous_reimbursed: prevReimb,
+          bill_amount: billAmt,
+          status,
+        };
+      });
 
       const { data: createdRmb, error: rmbErr } = await supabase
         .from('reimbursements')
@@ -321,9 +456,10 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           recipient_email: recipientEmail.trim(),
           approved_by_user_id: user.id,
           approved_by_name: profile?.full_name || user.email || 'Admin',
-          total_amount: Number(selectedTotal.toFixed(2)),
+          total_amount: Number(allocatedTotal.toFixed(2)),
           expense_count: selectedExpenses.length,
           expense_ids: expenseIdList,
+          allocations,
           payment_date: paymentDate,
           payment_method: paymentMethod,
           paid_from: paidFrom,
@@ -339,52 +475,94 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         throw new Error(rmbErr?.message || 'Failed to save reimbursement voucher.');
       }
 
-      // Mark all selected expenses as reimbursed
-      const { error: updErr } = await supabase
-        .from('expenses')
-        .update({
-          reimbursement_id: createdRmb.id,
-          reimbursement_status: 'reimbursed',
-          updated_at: new Date().toISOString(),
-        })
-        .in('id', expenseIdList);
+      // Update each allocated expense with exact reimbursed_amount and status
+      const byCompanyGreen: Record<string, string[]> = {};
+      const byCompanyPartial: Record<string, string[]> = {};
 
-      if (updErr) {
-        throw new Error(`Voucher saved, but failed updating expenses: ${updErr.message}`);
+      for (const exp of selectedExpenses) {
+        const alloc = allocations.find((a) => a.expense_id === exp.id)!;
+        const newReimb = Number((alloc.previous_reimbursed + alloc.allocated_amount).toFixed(2));
+        const { error: updErr } = await supabase
+          .from('expenses')
+          .update({
+            reimbursement_id: createdRmb.id,
+            reimbursement_status: alloc.status,
+            reimbursed_amount: newReimb,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', exp.id);
+
+        if (updErr) {
+          throw new Error(`Failed updating ${exp.receipt_code}: ${updErr.message}`);
+        }
+
+        if (alloc.status === 'reimbursed') {
+          byCompanyGreen[exp.company_id] = byCompanyGreen[exp.company_id] || [];
+          byCompanyGreen[exp.company_id].push(exp.receipt_code);
+        } else {
+          byCompanyPartial[exp.company_id] = byCompanyPartial[exp.company_id] || [];
+          byCompanyPartial[exp.company_id].push(exp.receipt_code);
+        }
       }
 
-      // Notify every unique team member whose expenses were settled
-      const notifyTargets = resolvedRecipientUserId
-        ? [resolvedRecipientUserId]
-        : uniqueSubmitters;
+      // Highlight fully reimbursed rows GREEN in Google Sheets so they are never double-paid!
+      let totalSheetMarked = 0;
+      const allCompIds = Array.from(
+        new Set([...Object.keys(byCompanyGreen), ...Object.keys(byCompanyPartial)])
+      );
+      for (const cid of allCompIds) {
+        const sheetRes = await triggerMarkReimbursedSheetRows(
+          cid,
+          byCompanyGreen[cid] || [],
+          byCompanyPartial[cid] || []
+        );
+        if (sheetRes.success && sheetRes.data?.highlighted_rows) {
+          totalSheetMarked += Number(sheetRes.data.highlighted_rows);
+        }
+      }
 
+      // Notify every team member whose expenses were settled
+      const notifyTargets = resolvedRecipientUserId ? [resolvedRecipientUserId] : uniqueSubmitters;
       if (notifyTargets.length > 0) {
         const approverDisplay = profile?.full_name || 'Admin';
         const notifRows = notifyTargets.map((uid) => ({
           recipient_user_id: uid,
-          title: `Reimbursement Approved: ${formatINR(selectedTotal)} (${voucherCode})`,
-          message: `${approverDisplay} settled ${selectedExpenses.length} expense${
-            selectedExpenses.length > 1 ? 's' : ''
-          } for ${finalRecipientName} via ${paymentMethod}${
+          title: `Reimbursement Approved: ${formatINR(allocatedTotal)} (${voucherCode})`,
+          message: `${approverDisplay} paid ${formatINR(allocatedTotal)} for ${
+            selectedExpenses.length
+          } expense${selectedExpenses.length > 1 ? 's' : ''} (${finalRecipientName}) via ${paymentMethod}${
             paymentRef.trim() ? ` (Ref: ${paymentRef.trim()})` : ''
-          }.`,
+          }. Settled rows are marked green in Google Sheets.`,
           type: 'reimbursement_approved',
           related_reimbursement_id: createdRmb.id,
         }));
         await supabase.from('notifications').insert(notifRows);
       }
 
-      // Archive payment slip in company Google Drive asynchronously & free Supabase storage
+      // Archive slip to Drive
       triggerReimbursementSlipArchive(createdRmb.id);
 
       const slipLocalUrl = slipPreviewUrl;
+      const settledList = [...selectedExpenses];
+      const settledRmb = createdRmb as Reimbursement;
+
       setLastSettled({
-        reimbursement: createdRmb as Reimbursement,
-        expenses: selectedExpenses,
+        reimbursement: settledRmb,
+        expenses: settledList,
         slipLocalUrl,
+        sheetMarked: totalSheetMarked,
       });
 
-      setSelectedExpenseIds([]);
+      // Automatically generate the CA PDF immediately on approval!
+      generateReimbursementPdf({
+        reimbursement: settledRmb,
+        expenses: settledList,
+        company: companyObj,
+        slipLocalPreviewUrl: slipLocalUrl,
+      }).catch((pdfErr) => console.warn('Auto PDF generation notice:', pdfErr));
+
+      setAllocationMap({});
+      setPayoutAmountInput('');
       setPaymentRef('');
       setNotes('');
       setSlipFile(null);
@@ -438,7 +616,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
             Reimbursement Settlements &amp; CA PDF
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Inspect every uploaded bill/screenshot, attach payout slip, notify team member, and export CA-ready PDF.
+            Auto-allocate payout amounts, inspect all uploaded screenshots, turn settled Google Sheet rows GREEN, and export CA PDFs.
           </p>
         </div>
 
@@ -470,7 +648,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         </div>
       </div>
 
-      {/* Just-Approved Success Card with 1-Click CA PDF & WhatsApp/Email Notify */}
+      {/* Just-Approved Success Card */}
       {lastSettled && (
         <div className="fyn-blue-panel rounded-2xl p-4 sm:p-5 border-emerald-500/40 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -482,8 +660,13 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                   {lastSettled.reimbursement.recipient_name}
                 </div>
                 <div className="text-xs text-slate-300 mt-0.5">
-                  Voucher <span className="font-mono text-sky-400">{lastSettled.reimbursement.voucher_code}</span>{' '}
-                  • In-app notification sent • Payment slip queued for Google Drive archive.
+                  Voucher{' '}
+                  <span className="font-mono text-sky-400">{lastSettled.reimbursement.voucher_code}</span>{' '}
+                  • Notification sent •{' '}
+                  {lastSettled.sheetMarked
+                    ? `${lastSettled.sheetMarked} row${lastSettled.sheetMarked > 1 ? 's' : ''} turned GREEN in Google Sheets`
+                    : 'Google Sheet updated'}{' '}
+                  • CA PDF generated.
                 </div>
               </div>
             </div>
@@ -514,7 +697,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
               ) : (
                 <FileDown className="w-4 h-4" />
               )}
-              <span>Download CA PDF (with All Screenshots)</span>
+              <span>Download CA PDF Again</span>
             </button>
 
             <a
@@ -542,8 +725,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
 
       {subTab === 'settle' ? (
         <>
-          {/* People Owed Cards */}
-          <div className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+          {/* People Owed Cards + Smart Payout Amount Allocator */}
+          <div className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -564,7 +747,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                   value={companyFilter}
                   onChange={(e) => {
                     setCompanyFilter(e.target.value);
-                    setSelectedExpenseIds([]);
+                    setAllocationMap({});
+                    setPayoutAmountInput('');
                   }}
                   className="bg-black border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-white"
                 >
@@ -582,7 +766,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                     checked={includeCompanyPaid}
                     onChange={(e) => {
                       setIncludeCompanyPaid(e.target.checked);
-                      setSelectedExpenseIds([]);
+                      setAllocationMap({});
+                      setPayoutAmountInput('');
                     }}
                     className="rounded border-slate-700 text-sky-500 focus:ring-sky-500"
                   />
@@ -623,10 +808,53 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                     <span>{person.name}</span>
                   </div>
                   <div className="text-[11px] font-mono text-emerald-400 mt-0.5">
-                    Owes {formatINR(person.total)} • {person.count} {person.count === 1 ? 'bill' : 'bills'}
+                    Owes {formatINR(person.total)} • {person.count}{' '}
+                    {person.count === 1 ? 'bill' : 'bills'}
                   </div>
                 </button>
               ))}
+            </div>
+
+            {/* Smart Payout Amount Auto-Allocator */}
+            <div className="pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <div className="flex-1 min-w-0">
+                <label className="block text-[11px] font-semibold text-sky-300 mb-1">
+                  Pay Custom Amount &amp; Auto-Allocate to Oldest Unpaid Bills
+                </label>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1 max-w-xs">
+                    <span className="absolute left-3 top-2 text-slate-400 text-xs font-mono">₹</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="1"
+                      placeholder="e.g. 3000"
+                      value={payoutAmountInput}
+                      onChange={(e) => setPayoutAmountInput(e.target.value)}
+                      className="w-full bg-black border border-slate-800 rounded-xl pl-7 pr-3 py-2 text-xs font-mono text-white placeholder-slate-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAutoAllocate}
+                    disabled={visibleUnsettledExpenses.length === 0}
+                    className="fyn-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Auto-Allocate</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="text-right text-[11px] text-slate-400 shrink-0">
+                <div>
+                  Allocated:{' '}
+                  <span className="font-mono font-bold text-emerald-400">
+                    {formatINR(allocatedTotal)}
+                  </span>
+                </div>
+                <div>Across {selectedExpenses.length} transaction(s)</div>
+              </div>
             </div>
           </div>
 
@@ -639,7 +867,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                     Pending Expenses ({visibleUnsettledExpenses.length})
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Check expenses to include and verify every attached screenshot.
+                    Green allocation = 100% settled (row turns GREEN in Google Sheets). Amber = partial.
                   </p>
                 </div>
 
@@ -649,7 +877,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                     onClick={selectAllVisible}
                     className="px-3 py-1.5 rounded-xl bg-black border border-slate-700 hover:border-sky-400 text-xs font-semibold text-sky-300 transition-colors"
                   >
-                    {selectedExpenseIds.length === visibleUnsettledExpenses.length
+                    {selectedExpenses.length === visibleUnsettledExpenses.length
                       ? 'Clear Selection'
                       : 'Select All'}
                   </button>
@@ -667,7 +895,10 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
               ) : (
                 <div className="space-y-3">
                   {visibleUnsettledExpenses.map((exp) => {
-                    const isChecked = selectedExpenseIds.includes(exp.id);
+                    const remainingDue = getRemainingDue(exp);
+                    const alloc = allocationMap[exp.id] || 0;
+                    const isChecked = alloc > 0;
+                    const isPartialAlloc = isChecked && alloc < remainingDue - 0.01;
                     const attachments = getExpenseAttachments(exp);
                     const submitterName =
                       profiles.find((p) => p.id === exp.user_id)?.full_name ||
@@ -678,15 +909,17 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                       <div
                         key={exp.id}
                         className={`rounded-xl border p-3.5 transition-all space-y-3 ${
-                          isChecked
-                            ? 'bg-sky-500/10 border-sky-400/50 shadow-[0_0_16px_rgba(56,189,248,0.12)]'
+                          isPartialAlloc
+                            ? 'bg-amber-500/10 border-amber-400/50'
+                            : isChecked
+                            ? 'bg-emerald-500/10 border-emerald-400/50 shadow-[0_0_16px_rgba(16,185,129,0.12)]'
                             : 'bg-black/80 border-slate-800 hover:border-slate-700'
                         }`}
                       >
                         <div className="flex items-start gap-3">
                           <button
                             type="button"
-                            onClick={() => toggleExpense(exp.id)}
+                            onClick={() => toggleExpense(exp)}
                             aria-label={`Select ${exp.receipt_code}`}
                             className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
                               isChecked
@@ -698,7 +931,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                           </button>
 
                           <div
-                            onClick={() => toggleExpense(exp.id)}
+                            onClick={() => toggleExpense(exp)}
                             className="flex-1 min-w-0 cursor-pointer space-y-1"
                           >
                             <div className="flex items-start justify-between gap-2">
@@ -713,6 +946,11 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                                   <span className="text-[11px] text-slate-400">
                                     by <strong className="text-white">{submitterName}</strong>
                                   </span>
+                                  {exp.reimbursement_status === 'partial' && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
+                                      {formatINR(exp.reimbursed_amount || 0)} paid earlier
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[11px] text-slate-400 mt-0.5">
                                   {formatDate(exp.expense_date)} • {formatTime12(exp.expense_time)} •{' '}
@@ -720,8 +958,26 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                                 </div>
                               </div>
 
-                              <div className="font-mono text-sm sm:text-base font-bold text-emerald-400 shrink-0">
-                                {formatINR(exp.amount)}
+                              <div className="text-right shrink-0">
+                                <div className="font-mono text-sm sm:text-base font-bold text-emerald-400">
+                                  {formatINR(remainingDue)}
+                                </div>
+                                {remainingDue < Number(exp.amount) - 0.01 && (
+                                  <div className="text-[10px] text-slate-400 font-mono">
+                                    of {formatINR(exp.amount)}
+                                  </div>
+                                )}
+                                {isChecked && (
+                                  <div
+                                    className={`text-[10px] font-bold font-mono mt-0.5 ${
+                                      isPartialAlloc ? 'text-amber-300' : 'text-emerald-300'
+                                    }`}
+                                  >
+                                    {isPartialAlloc
+                                      ? `Allocating ${formatINR(alloc)}`
+                                      : 'Full -> Sheet GREEN'}
+                                  </div>
+                                )}
                               </div>
                             </div>
 
@@ -733,9 +989,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                                 {exp.category}
                                 {exp.sub_category ? ` / ${exp.sub_category}` : ''}
                               </span>
-                              {exp.merchant_or_payee && (
-                                <span>Payee: {exp.merchant_or_payee}</span>
-                              )}
+                              {exp.merchant_or_payee && <span>Payee: {exp.merchant_or_payee}</span>}
                               {exp.payment_id && (
                                 <span className="font-mono text-slate-400">Ref: {exp.payment_id}</span>
                               )}
@@ -819,14 +1073,14 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                     Approve &amp; Settle Payout
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Attach bank/UPI payment slip for {selectedExpenses.length} selected expense
+                    Attach payout slip for {selectedExpenses.length} expense
                     {selectedExpenses.length === 1 ? '' : 's'}.
                   </p>
                 </div>
                 <div className="text-right">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">Total</div>
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">Allocated</div>
                   <div className="font-mono text-lg font-extrabold text-sky-400">
-                    {formatINR(selectedTotal)}
+                    {formatINR(allocatedTotal)}
                   </div>
                 </div>
               </div>
@@ -871,7 +1125,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
 
                 <div className="min-w-0">
                   <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                    Link Team Profile (for Notification)
+                    Link Team Profile (Notify)
                   </label>
                   <select
                     value={recipientUserId}
@@ -995,7 +1249,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                         {slipFile?.name || 'Payment slip attached'}
                       </div>
                       <div className="text-[11px] text-emerald-400">
-                        Ready to attach to settlement &amp; CA PDF
+                        Ready for settlement, Drive &amp; CA PDF
                       </div>
                     </div>
                     <button
@@ -1027,13 +1281,13 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                 {isSettling ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Approving Settlement &amp; Notifying...</span>
+                    <span>Settling, Turning Rows Green &amp; Generating PDF...</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
                     <span>
-                      Approve Settlement ({formatINR(selectedTotal)}) &amp; Notify
+                      Approve Settlement ({formatINR(allocatedTotal)}) + Sheet Green + PDF
                     </span>
                   </>
                 )}
@@ -1057,18 +1311,15 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
               const comp = effectiveCompanies.find((c) => c.id === rmb.company_id);
 
               return (
-                <div
-                  key={rmb.id}
-                  className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3"
-                >
+                <div key={rmb.id} className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono text-xs font-bold text-sky-400">
                           {rmb.voucher_code}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold fyn-pill-active">
-                          SETTLED
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                          SETTLED • SHEET GREEN
                         </span>
                         {comp && (
                           <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">

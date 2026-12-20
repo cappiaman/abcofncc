@@ -127,7 +127,8 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
 
       if (exp.paid_from === 'Personal Account' || exp.paid_from === 'Personal Cash') {
         if (exp.reimbursement_status !== 'reimbursed') {
-          map[uId].personalTotal += amt;
+          const remaining = Math.max(0, amt - Number(exp.reimbursed_amount || 0));
+          map[uId].personalTotal += remaining;
         }
       } else {
         map[uId].companyPaidTotal += amt;
