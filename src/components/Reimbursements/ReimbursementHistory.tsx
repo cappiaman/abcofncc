@@ -25,8 +25,8 @@ import {
   User,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { Company, DEFAULT_COMPANIES, Expense, Profile, ReceiptAttachment, Reimbursement } from '../../types';
-import { isReimbursementEligiblePaidFrom, supabase } from '../../lib/supabase';
+import { Company, DEFAULT_COMPANIES, Expense, Profile, Reimbursement } from '../../types';
+import { supabase } from '../../lib/supabase';
 import { generateReimbursementPdf, getExpenseAttachments } from '../../lib/reimbursementPdf';
 import { formatDate, formatINR } from '../../lib/utils';
 import { ReceiptPreviewModal } from '../Expenses/ReceiptPreviewModal';
@@ -63,12 +63,7 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [generatingPdfId, setGeneratingPdfId] = useState<string | null>(null);
 
-  const [previewState, setPreviewState] = useState<{
-    title: string;
-    subtitle?: string;
-    attachments: ReceiptAttachment[];
-    initialIndex?: number;
-  } | null>(null);
+  const [previewExpense, setPreviewExpense] = useState<Expense | null>(null);
 
   const [sendModalState, setSendModalState] = useState<{
     reimbursement: Reimbursement;
@@ -161,7 +156,7 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
     const scopeExpenses = expenses.filter((exp) => {
       if (companyFilter && exp.company_id !== companyFilter) return false;
       if (!canManageReimbursements && user?.id && exp.user_id !== user.id) return false;
-      return isReimbursementEligiblePaidFrom(exp.paid_from);
+      return exp.paid_from === 'Personal Account' || exp.paid_from === 'Personal Cash';
     });
 
     let pendingReviewAmt = 0;
@@ -482,12 +477,25 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          setPreviewState({
-                            title: `Payout Slip — ${rmb.voucher_code}`,
-                            subtitle: `Paid ${formatINR(rmb.total_amount)} to ${rmb.recipient_name} (${formatDate(
-                              rmb.payment_date
-                            )})`,
-                            attachments: [
+                          setPreviewExpense({
+                            id: rmb.id,
+                            receipt_code: rmb.voucher_code,
+                            company_id: rmb.company_id,
+                            user_id: rmb.recipient_user_id || '',
+                            expense_date: rmb.payment_date,
+                            expense_time: '00:00:00',
+                            expense_timestamp: rmb.created_at,
+                            category: 'Reimbursement Payout Slip',
+                            payment_type: (rmb.payment_method as any) || 'Bank Transfer',
+                            paid_from: 'Company Account',
+                            merchant_or_payee: `Payout Slip — ${rmb.recipient_name}`,
+                            description: rmb.notes || 'Company payout payment slip',
+                            payment_id: rmb.payment_reference || '',
+                            amount: Number(rmb.total_amount),
+                            receipt_image_path: rmb.payment_slip_path,
+                            drive_file_id: rmb.payment_slip_drive_id,
+                            drive_file_url: rmb.payment_slip_drive_url,
+                            receipt_attachments: [
                               {
                                 path: rmb.payment_slip_path,
                                 drive_file_id: rmb.payment_slip_drive_id,
@@ -495,6 +503,9 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
                                 name: `${rmb.voucher_code} Payout Slip`,
                               },
                             ],
+                            sync_status: 'synced',
+                            created_at: rmb.created_at,
+                            updated_at: rmb.updated_at,
                           })
                         }
                         className="px-3 py-2 rounded-xl bg-black border border-slate-700 hover:border-sky-400 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5"
@@ -580,14 +591,7 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
                           key={exp.id}
                           type="button"
                           disabled={atts.length === 0}
-                          onClick={() =>
-                            atts.length > 0 &&
-                            setPreviewState({
-                              title: `${exp.receipt_code} — ${formatINR(exp.amount)}`,
-                              subtitle: `${exp.merchant_or_payee} (${formatDate(exp.expense_date)})`,
-                              attachments: atts,
-                            })
-                          }
+                          onClick={() => atts.length > 0 && setPreviewExpense(exp)}
                           className="px-2 py-1 rounded-lg bg-black border border-slate-800 hover:border-sky-500/40 text-slate-300 font-mono inline-flex items-center gap-1.5 disabled:opacity-60"
                         >
                           <span>{exp.receipt_code}:</span>
@@ -614,12 +618,8 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
 
       {/* Receipt / Payout Slip Modal */}
       <ReceiptPreviewModal
-        isOpen={Boolean(previewState)}
-        onClose={() => setPreviewState(null)}
-        title={previewState?.title || ''}
-        subtitle={previewState?.subtitle}
-        attachments={previewState?.attachments || []}
-        initialIndex={previewState?.initialIndex || 0}
+        expense={previewExpense}
+        onClose={() => setPreviewExpense(null)}
       />
 
       {/* Outlook + WhatsApp PDF Send Modal */}
