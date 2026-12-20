@@ -95,54 +95,109 @@ function getRemainingDue(exp: Expense): number {
   return Math.max(0, Number((Number(exp.amount) - Number(exp.reimbursed_amount || 0)).toFixed(2)));
 }
 
-function allocateAmountToExpenses(
+function sortExpensesOldestFirst(expenses: Expense[]): Expense[] {
+  return [...expenses].sort((a, b) => {
+    const d = (a.expense_date || '').localeCompare(b.expense_date || '');
+    if (d !== 0) return d;
+    const t = (a.expense_time || '').localeCompare(b.expense_time || '');
+    if (t !== 0) return t;
+    const c = (a.created_at || '').localeCompare(b.created_at || '');
+    if (c !== 0) return c;
+    return (a.receipt_code || '').localeCompare(b.receipt_code || '');
+  });
+}
+
+interface RoundOffOption {
+  total: number;
+  count: number;
+  diff: number;
+  allocationMap: Record<string, number>;
+  lastBillCode: string;
+  lastBillAmount: number;
+}
+
+interface RoundOffResult {
+  target: number;
+  lower: RoundOffOption | null;
+  higher: RoundOffOption | null;
+  exactSplitMap: Record<string, number>;
+  recommended: 'lower' | 'higher' | null;
+  isExact: boolean;
+}
+
+/**
+ * FIFO Whole-Bill Round-Off Allocator:
+ * Selects oldest approved unpaid bills first and computes TWO clean whole-bill
+ * payout options around `targetAmount` (no accidental half-paid bills!):
+ *  - `lower`: largest whole-bill total <= targetAmount
+ *  - `higher`: next whole-bill total > targetAmount (adding 1 more oldest bill)
+ */
+function computeRoundOffOptions(
   candidates: Expense[],
   targetAmount: number
-): Record<string, number> {
-  if (targetAmount <= 0 || candidates.length === 0) return {};
+): RoundOffResult {
+  const sorted = sortExpensesOldestFirst(candidates).filter((e) => getRemainingDue(e) > 0);
+  const runningMap: Record<string, number> = {};
+  let runningTotal = 0;
 
-  const sorted = [...candidates].sort((a, b) => {
-    const d = a.expense_date.localeCompare(b.expense_date);
-    if (d !== 0) return d;
-    return (a.expense_time || '').localeCompare(b.expense_time || '');
-  });
+  let lower: RoundOffOption | null = null;
+  let higher: RoundOffOption | null = null;
 
-  const targetPaise = Math.round(targetAmount * 100);
-  const limited = sorted.slice(0, 22);
-  const subsetAlloc: number[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const exp = sorted[i];
+    const due = Number(getRemainingDue(exp).toFixed(2));
+    const nextTotal = Number((runningTotal + due).toFixed(2));
 
-  const findExact = (idx: number, remainingPaise: number): boolean => {
-    if (Math.abs(remainingPaise) <= 1) return true;
-    if (remainingPaise < 0 || idx >= limited.length) return false;
-    const duePaise = Math.round(getRemainingDue(limited[idx]) * 100);
-    if (duePaise > 0 && duePaise <= remainingPaise + 1) {
-      subsetAlloc.push(idx);
-      if (findExact(idx + 1, remainingPaise - duePaise)) return true;
-      subsetAlloc.pop();
+    if (nextTotal <= targetAmount + 0.009) {
+      runningMap[exp.id] = due;
+      runningTotal = nextTotal;
+      lower = {
+        total: runningTotal,
+        count: i + 1,
+        diff: Number((runningTotal - targetAmount).toFixed(2)),
+        allocationMap: { ...runningMap },
+        lastBillCode: exp.receipt_code,
+        lastBillAmount: due,
+      };
+    } else {
+      const higherMap = { ...runningMap, [exp.id]: due };
+      higher = {
+        total: nextTotal,
+        count: i + 1,
+        diff: Number((nextTotal - targetAmount).toFixed(2)),
+        allocationMap: higherMap,
+        lastBillCode: exp.receipt_code,
+        lastBillAmount: due,
+      };
+      break;
     }
-    return findExact(idx + 1, remainingPaise);
-  };
-
-  if (limited.length > 0 && targetPaise > 0 && findExact(0, targetPaise) && subsetAlloc.length > 0) {
-    const allocationMap: Record<string, number> = {};
-    for (const i of subsetAlloc) {
-      allocationMap[limited[i].id] = getRemainingDue(limited[i]);
-    }
-    return allocationMap;
   }
 
-  const allocationMap: Record<string, number> = {};
+  // Exact partial split fallback (only used if user explicitly taps "Split last bill")
+  const exactSplitMap: Record<string, number> = {};
   let remainingToAllocate = targetAmount;
   for (const exp of sorted) {
     if (remainingToAllocate <= 0.009) break;
     const due = getRemainingDue(exp);
-    if (due <= 0) continue;
     const take = Math.min(due, remainingToAllocate);
-    allocationMap[exp.id] = Number(take.toFixed(2));
+    exactSplitMap[exp.id] = Number(take.toFixed(2));
     remainingToAllocate = Number((remainingToAllocate - take).toFixed(2));
   }
 
-  return allocationMap;
+  const isExact = Boolean(lower && Math.abs(lower.total - targetAmount) <= 0.01);
+  let recommended: 'lower' | 'higher' | null = null;
+  if (lower && higher) {
+    recommended =
+      Math.abs(higher.total - targetAmount) < Math.abs(targetAmount - lower.total)
+        ? 'higher'
+        : 'lower';
+  } else if (lower) {
+    recommended = 'lower';
+  } else if (higher) {
+    recommended = 'higher';
+  }
+
+  return { target: targetAmount, lower, higher, exactSplitMap, recommended, isExact };
 }
 
 export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
@@ -167,6 +222,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   const [personFilter, setPersonFilter] = useState<string>('all');
   const [includeCompanyPaid, setIncludeCompanyPaid] = useState<boolean>(false);
   const [allocationMap, setAllocationMap] = useState<Record<string, number>>({});
+  const [roundOffResult, setRoundOffResult] = useState<RoundOffResult | null>(null);
+  const [activeRoundOffMode, setActiveRoundOffMode] = useState<'lower' | 'higher' | 'split' | null>(null);
   const [payoutAmountInput, setPayoutAmountInput] = useState<string>('');
 
   // Settlement Form
@@ -311,9 +368,13 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   }, [activeStageList, profiles]);
 
   const visibleExpenses = useMemo(() => {
-    if (personFilter === 'all') return activeStageList;
-    return activeStageList.filter((e) => e.user_id === personFilter);
-  }, [activeStageList, personFilter]);
+    const filtered =
+      personFilter === 'all'
+        ? activeStageList
+        : activeStageList.filter((e) => e.user_id === personFilter);
+    // Stage 2 (Settle Approved) sorts strictly oldest-first (FIFO) so oldest bills are settled first
+    return subTab === 'settle' ? sortExpensesOldestFirst(filtered) : filtered;
+  }, [activeStageList, personFilter, subTab]);
 
   // Preload ALL visible Google Drive images via Service-Account proxy
   const allVisibleDriveIds = useMemo(() => {
@@ -498,6 +559,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   const selectAllVisibleForSettle = () => {
     if (selectedExpenses.length === visibleExpenses.length && visibleExpenses.length > 0) {
       setAllocationMap({});
+      setRoundOffResult(null);
+      setActiveRoundOffMode(null);
       setPayoutAmountInput('');
     } else {
       const next: Record<string, number> = {};
@@ -521,16 +584,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     }
   };
 
-  const handleAutoAllocate = () => {
-    setErrorMsg(null);
-    const amt = parseFloat(payoutAmountInput);
-    if (isNaN(amt) || amt <= 0) {
-      setErrorMsg('Enter the amount paid (e.g. 3000) to auto-allocate to approved transactions.');
-      return;
-    }
-    const nextMap = allocateAmountToExpenses(visibleExpenses, amt);
+  const applyAllocationAndRecipient = (nextMap: Record<string, number>) => {
     setAllocationMap(nextMap);
-
     const pickedIds = new Set(Object.keys(nextMap));
     const pickedUsers = Array.from(
       new Set(visibleExpenses.filter((e) => pickedIds.has(e.id)).map((e) => e.user_id))
@@ -543,6 +598,39 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         setRecipientName(match.name);
         setRecipientEmail(match.email);
       }
+    }
+  };
+
+  const handleAutoAllocate = () => {
+    setErrorMsg(null);
+    const amt = parseFloat(payoutAmountInput);
+    if (isNaN(amt) || amt <= 0) {
+      setErrorMsg('Enter the amount paid (e.g. 5000) to auto-select oldest approved bills.');
+      return;
+    }
+    const result = computeRoundOffOptions(visibleExpenses, amt);
+    setRoundOffResult(result);
+
+    const chosenMode = result.recommended;
+    setActiveRoundOffMode(chosenMode);
+    if (chosenMode === 'lower' && result.lower) {
+      applyAllocationAndRecipient(result.lower.allocationMap);
+    } else if (chosenMode === 'higher' && result.higher) {
+      applyAllocationAndRecipient(result.higher.allocationMap);
+    } else {
+      applyAllocationAndRecipient({});
+    }
+  };
+
+  const handleChooseRoundOff = (mode: 'lower' | 'higher' | 'split') => {
+    if (!roundOffResult) return;
+    setActiveRoundOffMode(mode);
+    if (mode === 'lower' && roundOffResult.lower) {
+      applyAllocationAndRecipient(roundOffResult.lower.allocationMap);
+    } else if (mode === 'higher' && roundOffResult.higher) {
+      applyAllocationAndRecipient(roundOffResult.higher.allocationMap);
+    } else if (mode === 'split') {
+      applyAllocationAndRecipient(roundOffResult.exactSplitMap);
     }
   };
 
@@ -762,6 +850,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
       }).catch((pdfErr) => console.warn('Auto PDF generation notice:', pdfErr));
 
       setAllocationMap({});
+      setRoundOffResult(null);
+      setActiveRoundOffMode(null);
       setPayoutAmountInput('');
       setPaymentRef('');
       setNotes('');
@@ -1105,45 +1195,138 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
             </div>
 
             {subTab === 'settle' && (
-              <div className="pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center gap-2.5">
-                <div className="flex-1 min-w-0">
-                  <label className="block text-[11px] font-semibold text-sky-300 mb-1">
-                    Pay Payout Amount Together &amp; Auto-Allocate to Approved Bills
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <div className="relative flex-1 max-w-xs">
-                      <span className="absolute left-3 top-2 text-slate-400 text-xs font-mono">₹</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="1"
-                        placeholder="e.g. 3000"
-                        value={payoutAmountInput}
-                        onChange={(e) => setPayoutAmountInput(e.target.value)}
-                        className="w-full bg-black border border-slate-800 rounded-xl pl-7 pr-3 py-2 text-xs font-mono text-white placeholder-slate-500"
-                      />
+              <div className="pt-3 border-t border-slate-800 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="flex-1 min-w-0">
+                    <label className="block text-[11px] font-semibold text-sky-300 mb-1">
+                      Target Payout Amount — Auto-Select Oldest Approved Bills (FIFO)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1 max-w-xs">
+                        <span className="absolute left-3 top-2 text-slate-400 text-xs font-mono">₹</span>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="1"
+                          placeholder="e.g. 5000"
+                          value={payoutAmountInput}
+                          onChange={(e) => {
+                            setPayoutAmountInput(e.target.value);
+                            if (roundOffResult) setRoundOffResult(null);
+                          }}
+                          className="w-full bg-black border border-slate-800 rounded-xl pl-7 pr-3 py-2 text-xs font-mono text-white placeholder-slate-500"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAutoAllocate}
+                        disabled={visibleExpenses.length === 0}
+                        className="fyn-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Auto-Select</span>
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleAutoAllocate}
-                      disabled={visibleExpenses.length === 0}
-                      className="fyn-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Auto-Allocate</span>
-                    </button>
+                  </div>
+
+                  <div className="text-right text-[11px] text-slate-400 shrink-0">
+                    <div>
+                      Selected for Payout:{' '}
+                      <span className="font-mono font-bold text-emerald-400">
+                        {formatINR(allocatedTotal)}
+                      </span>
+                    </div>
+                    <div>Across {selectedExpenses.length} oldest approved bill(s)</div>
                   </div>
                 </div>
 
-                <div className="text-right text-[11px] text-slate-400 shrink-0">
-                  <div>
-                    Selected for Payout:{' '}
-                    <span className="font-mono font-bold text-emerald-400">
-                      {formatINR(allocatedTotal)}
-                    </span>
+                {/* Nearest Whole-Bill Round-Off Suggestions */}
+                {roundOffResult && (
+                  <div className="p-3 rounded-xl bg-black/70 border border-sky-500/30 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-sky-300">
+                        {roundOffResult.isExact
+                          ? `Exact match found for ${formatINR(roundOffResult.target)} (oldest bills selected in full)!`
+                          : `Nearest whole-bill options for ${formatINR(roundOffResult.target)} (oldest first):`}
+                      </span>
+                      {!roundOffResult.isExact && roundOffResult.lower && roundOffResult.higher && (
+                        <button
+                          type="button"
+                          onClick={() => handleChooseRoundOff('split')}
+                          className={`text-[11px] underline ${
+                            activeRoundOffMode === 'split'
+                              ? 'text-amber-300 font-semibold'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          Or split last bill to pay exact {formatINR(roundOffResult.target)}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {roundOffResult.lower && (
+                        <button
+                          type="button"
+                          onClick={() => handleChooseRoundOff('lower')}
+                          className={`p-2.5 rounded-xl border text-left transition-all ${
+                            activeRoundOffMode === 'lower'
+                              ? 'fyn-pill-active text-white'
+                              : 'bg-slate-900/90 border-slate-800 hover:border-slate-600 text-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-300">
+                              {roundOffResult.isExact ? 'Exact Match' : 'Option 1 · Under Target'}
+                            </span>
+                            {roundOffResult.recommended === 'lower' && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold">
+                                Nearest
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm font-mono font-bold text-white mt-0.5">
+                            {formatINR(roundOffResult.lower.total)}
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {roundOffResult.lower.count} oldest bill{roundOffResult.lower.count === 1 ? '' : 's'} paid in full
+                            {!roundOffResult.isExact &&
+                              ` • ${formatINR(Math.abs(roundOffResult.lower.diff))} below target`}
+                          </div>
+                        </button>
+                      )}
+
+                      {roundOffResult.higher && !roundOffResult.isExact && (
+                        <button
+                          type="button"
+                          onClick={() => handleChooseRoundOff('higher')}
+                          className={`p-2.5 rounded-xl border text-left transition-all ${
+                            activeRoundOffMode === 'higher'
+                              ? 'fyn-pill-active text-white'
+                              : 'bg-slate-900/90 border-slate-800 hover:border-slate-600 text-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-sky-300">
+                              Option 2 · Add 1 More Bill
+                            </span>
+                            {roundOffResult.recommended === 'higher' && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-semibold">
+                                Nearest
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-sm font-mono font-bold text-white mt-0.5">
+                            {formatINR(roundOffResult.higher.total)}
+                          </div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {roundOffResult.higher.count} oldest bills • +{formatINR(roundOffResult.higher.diff)} above target (adds {roundOffResult.higher.lastBillCode} • {formatINR(roundOffResult.higher.lastBillAmount)})
+                          </div>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div>Across {selectedExpenses.length} approved transaction(s)</div>
-                </div>
+                )}
               </div>
             )}
           </div>
