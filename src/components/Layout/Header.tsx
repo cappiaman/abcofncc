@@ -17,11 +17,12 @@ import {
   Users,
   Bell,
   CheckCheck,
-  FileDown,
+  Trash2,
   Sun,
   Moon,
   UserCheck,
 } from 'lucide-react';
+import { SwipeableNotificationItem } from './SwipeableNotificationItem';
 
 interface HeaderProps {
   companies: Company[];
@@ -32,6 +33,8 @@ interface HeaderProps {
   notifications?: AppNotification[];
   onMarkNotificationRead?: (id: string) => void;
   onMarkAllNotificationsRead?: () => void;
+  onClearNotification?: (id: string) => void;
+  onClearAllNotifications?: () => void;
   onOpenReimbursementNotification?: (reimbursementId?: string | null) => void;
   onOpenExpenseNotification?: (expenseId?: string | null, notifType?: string) => void;
 }
@@ -45,6 +48,8 @@ export const Header: React.FC<HeaderProps> = ({
   notifications = [],
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
+  onClearNotification,
+  onClearAllNotifications,
   onOpenReimbursementNotification,
   onOpenExpenseNotification,
 }) => {
@@ -186,16 +191,28 @@ export const Header: React.FC<HeaderProps> = ({
                       </span>
                     )}
                   </span>
-                  {unreadCount > 0 && onMarkAllNotificationsRead && (
-                    <button
-                      type="button"
-                      onClick={onMarkAllNotificationsRead}
-                      className="text-[11px] text-sky-400 hover:text-sky-300 font-semibold inline-flex items-center gap-1"
-                    >
-                      <CheckCheck className="w-3.5 h-3.5" />
-                      Mark all read
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {unreadCount > 0 && onMarkAllNotificationsRead && (
+                      <button
+                        type="button"
+                        onClick={onMarkAllNotificationsRead}
+                        className="text-[11px] text-sky-400 hover:text-sky-300 font-semibold inline-flex items-center gap-1"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" />
+                        Mark read
+                      </button>
+                    )}
+                    {notifications.length > 0 && onClearAllNotifications && (
+                      <button
+                        type="button"
+                        onClick={onClearAllNotifications}
+                        className="text-[11px] text-rose-400 hover:text-rose-300 font-semibold inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Clear all
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {notifications.length === 0 ? (
@@ -203,61 +220,23 @@ export const Header: React.FC<HeaderProps> = ({
                     No notifications yet.
                   </p>
                 ) : (
-                  <div className="max-h-72 overflow-y-auto space-y-2 pr-0.5">
-                    {notifications.slice(0, 12).map((n) => (
-                      <div
-                        key={n.id}
-                        className={`p-2.5 rounded-xl border text-xs transition-colors ${
-                          n.is_read
-                            ? 'bg-black/60 border-slate-800 text-slate-400'
-                            : 'bg-sky-500/10 border-sky-400/40 text-white'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="font-semibold text-white leading-snug">{n.title}</div>
-                          {!n.is_read && onMarkNotificationRead && (
-                            <button
-                              type="button"
-                              onClick={() => onMarkNotificationRead(n.id)}
-                              className="text-[10px] text-sky-400 hover:underline shrink-0"
-                            >
-                              Mark read
-                            </button>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">{n.message}</p>
-                        <div className="flex items-center justify-between gap-2 mt-2 text-[10px] text-slate-500">
-                          <span>{new Date(n.created_at).toLocaleString('en-IN')}</span>
-                          {n.related_reimbursement_id && onOpenReimbursementNotification && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (!n.is_read) onMarkNotificationRead?.(n.id);
-                                setIsNotifOpen(false);
-                                onOpenReimbursementNotification(n.related_reimbursement_id);
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg fyn-pill-active text-[10px] font-semibold"
-                            >
-                              <FileDown className="w-3 h-3" />
-                              CA PDF / Slip
-                            </button>
-                          )}
-                          {n.related_expense_id && onOpenExpenseNotification && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (!n.is_read) onMarkNotificationRead?.(n.id);
-                                setIsNotifOpen(false);
-                                onOpenExpenseNotification(n.related_expense_id, n.type);
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-semibold"
-                            >
-                              {n.type === 'expense_chat' ? 'Open Chat →' : 'Reply / Review →'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] text-slate-500 text-center">
+                      ← Slide any notification left or right to clear →
+                    </div>
+                    <div className="max-h-72 overflow-y-auto overflow-x-hidden space-y-2 pr-0.5">
+                      {notifications.slice(0, 15).map((n) => (
+                        <SwipeableNotificationItem
+                          key={n.id}
+                          notification={n}
+                          onMarkRead={onMarkNotificationRead}
+                          onClear={onClearNotification}
+                          onOpenReimbursement={onOpenReimbursementNotification}
+                          onOpenExpense={onOpenExpenseNotification}
+                          onClosePopover={() => setIsNotifOpen(false)}
+                        />
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>

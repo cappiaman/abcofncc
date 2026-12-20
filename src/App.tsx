@@ -228,6 +228,17 @@ const MainContent: React.FC = () => {
       .eq('is_read', false);
   };
 
+  const handleClearNotification = async (notificationId: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+    await supabase.from('notifications').delete().eq('id', notificationId);
+  };
+
+  const handleClearAllNotifications = async () => {
+    if (!user?.id) return;
+    setNotifications([]);
+    await supabase.from('notifications').delete().eq('recipient_user_id', user.id);
+  };
+
   const handleOpenReimbursementNotification = async (reimbursementId?: string | null) => {
     if (!reimbursementId) return;
     const match = reimbursements.find((r) => r.id === reimbursementId);
@@ -479,6 +490,8 @@ const MainContent: React.FC = () => {
       notifications={notifications}
       onMarkNotificationRead={handleMarkNotificationRead}
       onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+      onClearNotification={handleClearNotification}
+      onClearAllNotifications={handleClearAllNotifications}
       onOpenReimbursementNotification={handleOpenReimbursementNotification}
       onOpenExpenseNotification={handleOpenExpenseNotification}
     >

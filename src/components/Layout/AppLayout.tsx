@@ -20,6 +20,8 @@ interface AppLayoutProps {
   notifications?: AppNotification[];
   onMarkNotificationRead?: (id: string) => void;
   onMarkAllNotificationsRead?: () => void;
+  onClearNotification?: (id: string) => void;
+  onClearAllNotifications?: () => void;
   onOpenReimbursementNotification?: (reimbursementId?: string | null) => void;
   onOpenExpenseNotification?: (expenseId?: string | null, notifType?: string) => void;
   children: React.ReactNode;
@@ -35,6 +37,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   notifications = [],
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
+  onClearNotification,
+  onClearAllNotifications,
   onOpenReimbursementNotification,
   onOpenExpenseNotification,
   children,
@@ -53,6 +57,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         notifications={notifications}
         onMarkNotificationRead={onMarkNotificationRead}
         onMarkAllNotificationsRead={onMarkAllNotificationsRead}
+        onClearNotification={onClearNotification}
+        onClearAllNotifications={onClearAllNotifications}
         onOpenReimbursementNotification={onOpenReimbursementNotification}
         onOpenExpenseNotification={onOpenExpenseNotification}
       />
