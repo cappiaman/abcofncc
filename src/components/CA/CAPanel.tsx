@@ -28,7 +28,13 @@ import { useAuth } from '../../context/AuthContext';
 import { Company, DEFAULT_COMPANIES, Expense, Reimbursement } from '../../types';
 import { buildCaReportPdf, generateCaReportPdf } from '../../lib/caReportPdf';
 import { getDigitalSignatureEmailFooter } from '../../lib/reimbursementPdf';
-import { fetchCommsStatus, sendOutlookWithPdf, sendWhatsAppWithPdf, sharePdfNatively } from '../../lib/comms';
+import {
+  fetchCommsStatus,
+  launchWhatsAppWithPdfFallback,
+  sendOutlookWithPdf,
+  sendWhatsAppWithPdf,
+  sharePdfNatively,
+} from '../../lib/comms';
 import { getIndianFinancialYear, isSection40A3CashRisk, mapToIndianTaxHead } from '../../lib/indianTaxHeads';
 import { formatDate, formatINR } from '../../lib/utils';
 
@@ -445,17 +451,31 @@ export const CAPanel: React.FC<CAPanelProps> = ({
         });
       } else {
         if (!toPhone.trim()) throw new Error('Enter CA WhatsApp number.');
-        const res = await sendWhatsAppWithPdf({
-          toPhone: toPhone.trim(),
-          filename: pdf.fileName,
-          pdfBase64: pdf.base64,
-          caption: `CA Statutory Statement (${periodLabel}) — ${formatINR(totalExpenseAmt)}`,
-          messageText: messageBody,
-        });
-        setSendFeedback({
-          type: 'success',
-          text: `CA Package "${pdf.fileName}" sent to CA WhatsApp (+${res.to})!`,
-        });
+        if (commsStatus?.whatsapp_configured) {
+          const res = await sendWhatsAppWithPdf({
+            toPhone: toPhone.trim(),
+            filename: pdf.fileName,
+            pdfBase64: pdf.base64,
+            caption: `CA Statutory Statement (${periodLabel}) — ${formatINR(totalExpenseAmt)}`,
+            messageText: messageBody,
+          });
+          setSendFeedback({
+            type: 'success',
+            text: `CA Package "${pdf.fileName}" sent to CA WhatsApp (+${res.to})!`,
+          });
+        } else {
+          await launchWhatsAppWithPdfFallback({
+            toPhone: toPhone.trim(),
+            blob: pdf.blob,
+            fileName: pdf.fileName,
+            title: subject,
+            messageText: messageBody,
+          });
+          setSendFeedback({
+            type: 'success',
+            text: `WhatsApp opened with CA Package + direct download link for "${pdf.fileName}"!`,
+          });
+        }
       }
     } catch (err: any) {
       setSendFeedback({ type: 'error', text: err?.message || 'Failed to dispatch CA package.' });
@@ -821,13 +841,11 @@ export const CAPanel: React.FC<CAPanelProps> = ({
             </div>
 
             <form onSubmit={handleDispatchCaPackage} className="p-4 space-y-3 text-xs">
-              {((caSendModal === 'outlook' && !(commsStatus?.email_ready || commsStatus?.outlook_connected)) ||
-                (caSendModal === 'whatsapp' && !commsStatus?.whatsapp_configured)) && (
+              {caSendModal === 'outlook' &&
+                !(commsStatus?.email_ready || commsStatus?.outlook_connected) && (
                 <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    {caSendModal === 'outlook'
-                      ? 'Configure Easy SMTP, Resend, or Outlook OAuth in Admin Dashboard to attach the PDF automatically.'
-                      : 'Configure WhatsApp Cloud API in Admin Dashboard to send the PDF directly.'}
+                    Configure Easy SMTP, Resend, or Outlook OAuth in Admin Dashboard to attach the PDF automatically.
                   </span>
                   {onOpenIntegrationsSetup && (
                     <button
@@ -934,9 +952,8 @@ export const CAPanel: React.FC<CAPanelProps> = ({
                   type="submit"
                   disabled={
                     isSendingPkg ||
-                    (caSendModal === 'outlook'
-                      ? !(commsStatus?.email_ready || commsStatus?.outlook_connected)
-                      : !commsStatus?.whatsapp_configured)
+                    (caSendModal === 'outlook' &&
+                      !(commsStatus?.email_ready || commsStatus?.outlook_connected))
                   }
                   className="fyn-btn-primary px-4 py-2 rounded-xl font-bold inline-flex items-center gap-1.5 disabled:opacity-45"
                 >

@@ -25,6 +25,7 @@ import {
 } from '../../lib/reimbursementPdf';
 import {
   fetchCommsStatus,
+  launchWhatsAppWithPdfFallback,
   sendOutlookWithPdf,
   sendWhatsAppWithPdf,
   sharePdfNatively,
@@ -228,18 +229,35 @@ export const SendVoucherModal: React.FC<SendVoucherModalProps> = ({
         }));
       if (!builtPdf) setBuiltPdf(pdf);
 
-      const res = await sendWhatsAppWithPdf({
-        toPhone: toPhone.trim(),
-        filename: pdf.fileName,
-        pdfBase64: pdf.base64,
-        caption: `${reimbursement.voucher_code} • ${formatINR(reimbursement.total_amount)} (${reimbursement.recipient_name})`,
-        messageText,
-      });
+      if (commsStatus?.whatsapp_configured) {
+        const res = await sendWhatsAppWithPdf({
+          toPhone: toPhone.trim(),
+          filename: pdf.fileName,
+          pdfBase64: pdf.base64,
+          caption: `${reimbursement.voucher_code} • ${formatINR(reimbursement.total_amount)} (${reimbursement.recipient_name})`,
+          messageText,
+        });
 
-      setFeedback({
-        type: 'success',
-        text: `PDF "${pdf.fileName}" sent via WhatsApp Cloud API to +${res.to}!`,
-      });
+        setFeedback({
+          type: 'success',
+          text: `PDF "${pdf.fileName}" sent via WhatsApp Cloud API to +${res.to}!`,
+        });
+      } else {
+        const res = await launchWhatsAppWithPdfFallback({
+          toPhone: toPhone.trim(),
+          blob: pdf.blob,
+          fileName: pdf.fileName,
+          title: subject,
+          messageText,
+        });
+        setFeedback({
+          type: 'success',
+          text:
+            res.mode === 'native_share'
+              ? `Opened device Share Sheet with "${pdf.fileName}" attached!`
+              : `WhatsApp opened with your message + direct CA PDF download link (and downloaded "${pdf.fileName}" to attach if preferred).`,
+        });
+      }
     } catch (err: any) {
       setFeedback({
         type: 'error',
@@ -429,27 +447,13 @@ export const SendVoucherModal: React.FC<SendVoucherModalProps> = ({
                   </span>
                 </div>
               ) : (
-                <>
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span>
-                      WhatsApp Cloud API token not configured yet. Save Meta Phone ID &amp; Token in
-                      Admin Dashboard, or use Mobile Share / WhatsApp Web below.
-                    </span>
-                  </div>
-                  {onOpenIntegrationsSetup && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenIntegrationsSetup();
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-amber-400 text-black font-bold text-[11px] shrink-0"
-                    >
-                      Setup WhatsApp →
-                    </button>
-                  )}
-                </>
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>
+                    WhatsApp Ready: clicking <strong>Send WhatsApp PDF</strong> attaches the PDF via
+                    Mobile Share Sheet or opens WhatsApp with a direct PDF download link!
+                  </span>
+                </div>
               )}
             </div>
           )}
@@ -625,7 +629,7 @@ export const SendVoucherModal: React.FC<SendVoucherModalProps> = ({
             ) : (
               <button
                 type="submit"
-                disabled={isSending || isBuildingPdf || !commsStatus?.whatsapp_configured}
+                disabled={isSending || isBuildingPdf}
                 className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold inline-flex items-center gap-2 disabled:opacity-45"
               >
                 {isSending ? (

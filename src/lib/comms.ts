@@ -170,3 +170,81 @@ export async function sharePdfNatively(params: {
     return false;
   }
 }
+
+export function normalizeWhatsAppDigits(raw: string): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10 && /^[6-9]/.test(digits)) return '91' + digits;
+  if (digits.startsWith('0') && digits.length === 11) return '91' + digits.slice(1);
+  return digits;
+}
+
+/**
+ * Publish a generated PDF temporarily/permanently to Storage `shared_pdfs/` to obtain
+ * a direct HTTPS PDF download link for zero-setup WhatsApp & Mail sharing.
+ */
+export async function uploadSharedPdfAndGetUrl(blob: Blob, fileName: string): Promise<string> {
+  const safeName = fileName.replace(/[^a-zA-Z0-9._-]+/g, '_');
+  const storagePath = `shared_pdfs/${safeName}`;
+  const { error } = await supabase.storage.from('receipts').upload(storagePath, blob, {
+    contentType: 'application/pdf',
+    cacheControl: '3600',
+    upsert: true,
+  });
+  if (error) {
+    throw new Error(error.message || 'Failed to upload shared PDF.');
+  }
+  const { data } = supabase.storage.from('receipts').getPublicUrl(storagePath);
+  return data.publicUrl;
+}
+
+/**
+ * Zero-setup WhatsApp PDF dispatch:
+ * 1) Tries native OS share sheet with real .pdf file (works directly on Mobile/Safari)
+ * 2) Otherwise uploads PDF for a direct download URL, downloads locally, and opens wa.me
+ */
+export async function launchWhatsAppWithPdfFallback(params: {
+  toPhone: string;
+  blob: Blob;
+  fileName: string;
+  title: string;
+  messageText: string;
+}): Promise<{ mode: 'native_share' | 'wa_me_link'; pdfUrl?: string }> {
+  const shared = await sharePdfNatively({
+    blob: params.blob,
+    fileName: params.fileName,
+    title: params.title,
+    text: params.messageText,
+  });
+  if (shared) {
+    return { mode: 'native_share' };
+  }
+
+  let pdfUrl = '';
+  try {
+    pdfUrl = await uploadSharedPdfAndGetUrl(params.blob, params.fileName);
+  } catch (err) {
+    console.warn('Shared PDF URL fallback warning:', err);
+  }
+
+  // Trigger local download as convenience so user can also drop file directly
+  const dlUrl = URL.createObjectURL(params.blob);
+  const a = document.createElement('a');
+  a.href = dlUrl;
+  a.download = params.fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(dlUrl), 1000);
+
+  const digits = normalizeWhatsAppDigits(params.toPhone);
+  const fullText = pdfUrl
+    ? `${params.messageText}\n\n📄 Official Letterhead CA PDF Download:\n${pdfUrl}`
+    : params.messageText;
+  const waUrl = digits
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(fullText)}`
+    : `https://wa.me/?text=${encodeURIComponent(fullText)}`;
+  window.open(waUrl, '_blank', 'noopener,noreferrer');
+
+  return { mode: 'wa_me_link', pdfUrl };
+}

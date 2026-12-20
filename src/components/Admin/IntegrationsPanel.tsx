@@ -654,21 +654,23 @@ export const IntegrationsPanel: React.FC = () => {
             )}
           </div>
 
-          <div className="p-3 rounded-xl bg-black/80 border border-slate-800 space-y-1 text-[11px] text-slate-400">
-            <div className="font-semibold text-emerald-300">Meta Developer Cloud Setup:</div>
-            <p>
-              In{' '}
+          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-1 text-[11px] text-emerald-200">
+            <div className="font-semibold text-emerald-300">
+              Built-In WhatsApp + PDF Link Ready Out of the Box!
+            </div>
+            <p className="text-slate-300">
+              Even without Meta Cloud API, clicking <strong>WhatsApp PDF</strong> on any voucher or CA
+              Report automatically generates a secure PDF download link &amp; opens your WhatsApp
+              (or attaches the real file on mobile). Below is <em>optional</em> only if you have a{' '}
               <a
-                href="https://developers.facebook.com/apps/"
+                href="https://business.facebook.com/"
                 target="_blank"
                 rel="noreferrer"
-                className="text-emerald-400 underline inline-flex items-center gap-0.5"
+                className="text-emerald-300 underline inline-flex items-center gap-0.5"
               >
-                Meta for Developers <ExternalLink className="w-2.5 h-2.5" />
+                Meta Business Suite <ExternalLink className="w-2.5 h-2.5" />
               </a>{' '}
-              → WhatsApp → API Setup, copy your <strong>Phone Number ID</strong> and a{' '}
-              <strong>Permanent System User Token</strong> (with{' '}
-              <span className="text-slate-200">whatsapp_business_messaging</span>).
+              WhatsApp Cloud API account.
             </p>
           </div>
 
