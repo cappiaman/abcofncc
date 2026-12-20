@@ -1,9 +1,10 @@
 // ==============================================================================
 // CA-READY REIMBURSEMENT PDF GENERATOR
-// Renders on Official Company Letterhead (Ulpala Solutions / ABC India NCC),
-// includes Company Logo, Director Signature, Itemized Allocations Table,
-// Company Payout Payment Slip, and ALL Attached Receipt Screenshots / Handwritten
-// Bills fetched from Google Drive via Service Account proxy.
+// Official Company Letterhead (Ulpala Solutions / ABC India NCC), Logo,
+// Director Signature(s):
+// - Page 1: Executive Settlement Summary (Period From-To, Payment Types,
+//           Category Summary, Payout Slip Proof & Director Signature)
+// - Page 2+: Detailed Itemized Schedule + ALL Attached Receipt Screenshots & Proofs
 // ==============================================================================
 
 import jsPDF from 'jspdf';
@@ -127,7 +128,6 @@ function resolveCompanyBranding(company?: Company): CompanyBranding {
     };
   }
 
-  // Default / Ulpala Solutions Pvt Ltd letterhead
   return {
     letterheadUrl: '/branding/ulpala-letterhead.png',
     logoUrl: '/branding/ulpala-logo.png',
@@ -194,7 +194,9 @@ export async function generateReimbursementPdf({
   }
 
   const [driveBase64Map, letterheadImg, sigAmanImg, sigAnishaImg] = await Promise.all([
-    driveIds.size > 0 ? fetchDriveImagesBase64(Array.from(driveIds)) : Promise.resolve({}),
+    driveIds.size > 0
+      ? fetchDriveImagesBase64(Array.from(driveIds))
+      : Promise.resolve({} as Record<string, string>),
     fetchUrlAsJpeg(branding.letterheadUrl, 1600),
     fetchUrlAsJpeg(branding.sigAmanUrl, 600),
     branding.useAbcStyle ? fetchUrlAsJpeg(branding.sigAnishaUrl, 600) : Promise.resolve(null),
@@ -204,8 +206,45 @@ export async function generateReimbursementPdf({
   if (!slipImage && reimbursement.payment_slip_path) {
     slipImage = await fetchUrlAsJpeg(getReceiptImageUrl(reimbursement.payment_slip_path));
   }
-  if (!slipImage && reimbursement.payment_slip_drive_id && driveBase64Map[reimbursement.payment_slip_drive_id]) {
+  if (
+    !slipImage &&
+    reimbursement.payment_slip_drive_id &&
+    driveBase64Map[reimbursement.payment_slip_drive_id]
+  ) {
     slipImage = await normalizeDataUrlToJpeg(driveBase64Map[reimbursement.payment_slip_drive_id]);
+  }
+
+  // Compute summary metadata: Period From -> To, Payment Types breakdown, Category breakdown
+  const sortedDates = expenses
+    .map((e) => e.expense_date)
+    .filter(Boolean)
+    .sort();
+  const periodFrom = sortedDates[0] || reimbursement.payment_date;
+  const periodTo = sortedDates[sortedDates.length - 1] || reimbursement.payment_date;
+  const periodLabel =
+    periodFrom === periodTo
+      ? formatDate(periodFrom)
+      : `${formatDate(periodFrom)} to ${formatDate(periodTo)}`;
+
+  const allocMap = new Map(
+    (reimbursement.allocations || []).map((a) => [a.expense_id, a])
+  );
+
+  const paymentTypeTotals: Record<string, { amount: number; count: number }> = {};
+  const categoryTotals: Record<string, { amount: number; count: number }> = {};
+  for (const exp of expenses) {
+    const alloc = allocMap.get(exp.id);
+    const amt = alloc ? alloc.allocated_amount : Number(exp.amount);
+    const pt = exp.payment_type || 'Other';
+    const cat = exp.category || 'General';
+    paymentTypeTotals[pt] = {
+      amount: (paymentTypeTotals[pt]?.amount || 0) + amt,
+      count: (paymentTypeTotals[pt]?.count || 0) + 1,
+    };
+    categoryTotals[cat] = {
+      amount: (categoryTotals[cat]?.amount || 0) + amt,
+      count: (categoryTotals[cat]?.count || 0) + 1,
+    };
   }
 
   // 2. Build PDF Document (A4 Portrait)
@@ -230,145 +269,121 @@ export async function generateReimbursementPdf({
     }
   };
 
+  // ============================================================================
+  // PAGE 1: EXECUTIVE SUMMARY (Period, Types of Payment, Payout Slip, Signature)
+  // ============================================================================
   paintLetterheadOnCurrentPage();
 
-  // 3. Title & Voucher Header Card inside safe letterhead body
   let cursorY = topY;
   doc.setFillColor(15, 23, 42);
-  doc.roundedRect(margin, cursorY, contentWidth, 16, 2, 2, 'F');
+  doc.roundedRect(margin, cursorY, contentWidth, 17, 2, 2, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('REIMBURSEMENT & EXPENSE SETTLEMENT VOUCHER', margin + 4, cursorY + 6.5);
+  doc.text('REIMBURSEMENT SETTLEMENT SUMMARY', margin + 4, cursorY + 6.8);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
+  doc.setFontSize(8.1);
   doc.setTextColor(186, 230, 253);
   doc.text(
-    `Voucher: ${reimbursement.voucher_code}   |   Settled: ${formatDate(reimbursement.payment_date)}`,
+    `Voucher: ${reimbursement.voucher_code}   |   Period: ${periodLabel}`,
     margin + 4,
-    cursorY + 12.2
+    cursorY + 12.8
   );
 
   // Right Total Pill
   doc.setFillColor(2, 132, 199);
-  doc.roundedRect(pageWidth - margin - 46, cursorY + 2, 43, 12, 1.5, 1.5, 'F');
+  doc.roundedRect(pageWidth - margin - 46, cursorY + 2.2, 43, 12.5, 1.5, 1.5, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.5);
   doc.setTextColor(224, 242, 254);
-  doc.text('TOTAL PAID', pageWidth - margin - 24.5, cursorY + 6, { align: 'center' });
+  doc.text('TOTAL SETTLED', pageWidth - margin - 24.5, cursorY + 6.2, { align: 'center' });
   doc.setFontSize(10);
   doc.setTextColor(255, 255, 255);
-  doc.text(formatPdfINR(reimbursement.total_amount), pageWidth - margin - 24.5, cursorY + 11.5, {
+  doc.text(formatPdfINR(reimbursement.total_amount), pageWidth - margin - 24.5, cursorY + 12, {
     align: 'center',
   });
 
-  cursorY += 20;
+  cursorY += 21;
 
   // Settlement Details Box
   doc.setDrawColor(203, 213, 225);
   doc.setFillColor(248, 250, 252);
-  doc.roundedRect(margin, cursorY, contentWidth, 27, 2, 2, 'FD');
+  doc.roundedRect(margin, cursorY, contentWidth, 31, 2, 2, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.3);
+  doc.setFontSize(8.2);
   doc.setTextColor(15, 23, 42);
   const col1X = margin + 4;
   const col2X = margin + contentWidth / 2 + 2;
 
   doc.text(`Paid To: ${reimbursement.recipient_name} (${reimbursement.recipient_role_label})`, col1X, cursorY + 6.5);
-  doc.text(`Approved By: ${reimbursement.approved_by_name}`, col2X, cursorY + 6.5);
+  doc.text(`Approved & Settled By: ${reimbursement.approved_by_name}`, col2X, cursorY + 6.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(51, 65, 85);
-  doc.text(`Method: ${reimbursement.payment_method}  |  From: ${reimbursement.paid_from}`, col1X, cursorY + 12.8);
-  doc.text(`UTR / Ref: ${reimbursement.payment_reference || 'N/A'}`, col2X, cursorY + 12.8);
+  doc.text(`Expense Period: ${periodLabel}`, col1X, cursorY + 12.5);
+  doc.text(`Payout Date: ${formatDate(reimbursement.payment_date)}`, col2X, cursorY + 12.5);
 
-  doc.text(`Expenses Settled: ${expenses.length}`, col1X, cursorY + 19);
+  doc.text(`Payout Method: ${reimbursement.payment_method} (${reimbursement.paid_from})`, col1X, cursorY + 18.5);
+  doc.text(`Payout UTR / Ref: ${reimbursement.payment_reference || 'N/A'}`, col2X, cursorY + 18.5);
+
+  doc.text(`Approved Transactions Included: ${expenses.length}`, col1X, cursorY + 24.5);
   doc.text(
-    reimbursement.recipient_email ? `Email: ${reimbursement.recipient_email}` : '',
+    reimbursement.recipient_email ? `Recipient Email: ${reimbursement.recipient_email}` : '',
     col2X,
-    cursorY + 19
+    cursorY + 24.5
   );
   if (reimbursement.notes) {
-    doc.text(`Remarks: ${reimbursement.notes.slice(0, 95)}`, col1X, cursorY + 24.5);
+    doc.text(`Notes: ${reimbursement.notes.slice(0, 95)}`, col1X, cursorY + 29.2);
   }
 
-  cursorY += 32;
+  cursorY += 36;
 
-  // 4. Itemized Expense Schedule Table (respects topMarginMm & bottomMarginMm on page breaks)
+  // Summary Breakdown Tables Side by Side: Types of Payment + Categories
+  const halfTableW = (contentWidth - 6) / 2;
+
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.8);
+  doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  doc.text('Itemized Expenses Settled', margin, cursorY);
-  cursorY += 3;
+  doc.text('Summary by Type of Payment', margin, cursorY);
+  doc.text('Summary by Expense Category', margin + halfTableW + 6, cursorY);
+  cursorY += 2.5;
+
+  const ptRows = Object.entries(paymentTypeTotals)
+    .sort((a, b) => b[1].amount - a[1].amount)
+    .map(([pt, v]) => [pt, String(v.count), formatPdfINR(v.amount)]);
+
+  const catRows = Object.entries(categoryTotals)
+    .sort((a, b) => b[1].amount - a[1].amount)
+    .map(([cat, v]) => [cat, String(v.count), formatPdfINR(v.amount)]);
 
   autoTable(doc, {
     startY: cursorY,
-    margin: { top: topY, bottom: branding.bottomMarginMm + 4, left: margin, right: margin },
-    didDrawPage: (data) => {
-      // Paint letterhead on any overflow table pages after Page 1
-      if (data.pageNumber > 1) {
-        paintLetterheadOnCurrentPage();
-      }
-    },
-    headStyles: {
-      fillColor: [15, 23, 42],
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      fontSize: 7.8,
-    },
-    bodyStyles: {
-      fontSize: 7.4,
-      textColor: [30, 41, 59],
-      cellPadding: 2,
-    },
-    alternateRowStyles: {
-      fillColor: [248, 250, 252],
-    },
-    head: [['#', 'Receipt Code', 'Date', 'Category', 'Merchant & Description', 'Ref / UTR', 'Status', 'Paid Amount']],
-    body: [
-      ...expenses.map((exp, idx) => {
-        const alloc = (reimbursement.allocations || []).find((a) => a.expense_id === exp.id);
-        const paidForThis = alloc ? alloc.allocated_amount : Number(exp.amount);
-        const statusStr =
-          alloc && alloc.status === 'partial'
-            ? `Partial\n(${formatPdfINR(exp.amount)})`
-            : 'Settled';
-        const catStr = exp.sub_category ? `${exp.category}\n(${exp.sub_category})` : exp.category;
-        const descStr = exp.merchant_or_payee
-          ? `${exp.merchant_or_payee} — ${exp.description}`
-          : exp.description;
-        return [
-          String(idx + 1),
-          exp.receipt_code,
-          formatDate(exp.expense_date),
-          catStr,
-          descStr.slice(0, 80),
-          exp.payment_id || '-',
-          statusStr,
-          formatPdfINR(paidForThis),
-        ];
-      }),
-      [
-        '',
-        '',
-        '',
-        '',
-        { content: `TOTAL REIMBURSED (${expenses.length} expenses)`, styles: { fontStyle: 'bold', halign: 'right' } },
-        '',
-        '',
-        { content: formatPdfINR(reimbursement.total_amount), styles: { fontStyle: 'bold', textColor: [2, 132, 199] } },
-      ],
-    ],
+    margin: { left: margin, right: pageWidth - margin - halfTableW },
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 7.4, cellPadding: 1.8 },
+    bodyStyles: { fontSize: 7.2, textColor: [30, 41, 59], cellPadding: 1.6 },
+    head: [['Payment Type', 'Txns', 'Total']],
+    body: ptRows.length > 0 ? ptRows : [['-', '0', formatPdfINR(0)]],
   });
+  const leftSummaryEndY = (doc as any).lastAutoTable?.finalY || cursorY + 22;
 
-  // Note: didDrawPage ran on autoTable overflow; if page > 1, ensure Page 1 header wasn't wiped
-  const tableEndY = (doc as any).lastAutoTable?.finalY || cursorY + 40;
-  cursorY = tableEndY + 7;
+  autoTable(doc, {
+    startY: cursorY,
+    margin: { left: margin + halfTableW + 6, right: margin },
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 7.4, cellPadding: 1.8 },
+    bodyStyles: { fontSize: 7.2, textColor: [30, 41, 59], cellPadding: 1.6 },
+    head: [['Category', 'Txns', 'Total']],
+    body: catRows.length > 0 ? catRows : [['-', '0', formatPdfINR(0)]],
+  });
+  const rightSummaryEndY = (doc as any).lastAutoTable?.finalY || cursorY + 22;
 
-  // 5. Payout Slip & Director Signatory Section Side-by-Side
+  cursorY = Math.max(leftSummaryEndY, rightSummaryEndY) + 8;
+
+  // Payout Slip & Director Signatory Section on Page 1
   if (cursorY + 62 > maxBodyY) {
     doc.addPage();
     paintLetterheadOnCurrentPage();
@@ -379,15 +394,15 @@ export async function generateReimbursementPdf({
   const rightBoxW = contentWidth * 0.40;
   const rightBoxX = margin + leftBoxW + contentWidth * 0.04;
 
-  // Left: Company Payout Payment Slip
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.2);
   doc.setTextColor(15, 23, 42);
   doc.text('Company Payout Payment Slip Proof', margin, cursorY);
 
+  const boxHeight = Math.min(58, maxBodyY - cursorY - 10);
   if (slipImage) {
     const availW = leftBoxW - 2;
-    const availH = Math.min(54, maxBodyY - cursorY - 12);
+    const availH = boxHeight - 6;
     const scale = Math.min(availW / slipImage.width, availH / slipImage.height);
     const drawW = slipImage.width * scale;
     const drawH = slipImage.height * scale;
@@ -406,10 +421,10 @@ export async function generateReimbursementPdf({
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
-    doc.text('Payout slip archived cleanly.', margin, cursorY + 8);
+    doc.text('Payout slip archived in Drive.', margin, cursorY + 8);
   }
 
-  // Right: Official Authorized Signatory / Director Signatures Box
+  // Right: Director Signature Block
   doc.setDrawColor(203, 213, 225);
   doc.setFillColor(255, 255, 255);
   doc.roundedRect(rightBoxX, cursorY + 3, rightBoxW, 56, 2, 2, 'FD');
@@ -425,7 +440,6 @@ export async function generateReimbursementPdf({
   );
 
   if (branding.useAbcStyle && sigAnishaImg && sigAmanImg) {
-    // Dual Directors block for ABC India NCC Pvt Ltd
     const halfW = (rightBoxW - 6) / 2;
     const drawSig = (imgData: { dataUrl: string; width: number; height: number }, bx: number) => {
       const sc = Math.min(halfW / imgData.width, 16 / imgData.height);
@@ -439,7 +453,6 @@ export async function generateReimbursementPdf({
     doc.setFontSize(6.8);
     doc.text('Aman Yadav', rightBoxX + 2 + halfW / 2, cursorY + 41, { align: 'center' });
     doc.text('Director', rightBoxX + 2 + halfW / 2, cursorY + 45, { align: 'center' });
-
     doc.text('Anisha S. Ranjith', rightBoxX + 4 + halfW + halfW / 2, cursorY + 41, { align: 'center' });
     doc.text('Director', rightBoxX + 4 + halfW + halfW / 2, cursorY + 45, { align: 'center' });
   } else if (sigAmanImg) {
@@ -472,7 +485,85 @@ export async function generateReimbursementPdf({
     align: 'center',
   });
 
-  // 6. All Attached Receipt Screenshots Appendix (rendered inside Letterhead safe zone)
+  // ============================================================================
+  // PAGE 2+: DETAILED TRANSACTION SCHEDULE & ALL ATTACHED RECEIPT PROOFS
+  // ============================================================================
+  doc.addPage();
+  paintLetterheadOnCurrentPage();
+
+  let detailY = topY;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    `Detailed Schedule of Settled Transactions (${expenses.length} items)`,
+    margin,
+    detailY
+  );
+  detailY += 3;
+
+  autoTable(doc, {
+    startY: detailY,
+    margin: { top: topY, bottom: branding.bottomMarginMm + 4, left: margin, right: margin },
+    didDrawPage: (data) => {
+      if (data.pageNumber > 1) {
+        paintLetterheadOnCurrentPage();
+      }
+    },
+    headStyles: {
+      fillColor: [15, 23, 42],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 7.4,
+    },
+    bodyStyles: {
+      fontSize: 7.1,
+      textColor: [30, 41, 59],
+      cellPadding: 1.9,
+    },
+    alternateRowStyles: {
+      fillColor: [248, 250, 252],
+    },
+    head: [['#', 'Receipt Code', 'Date', 'Type / Category', 'Merchant & Description', 'Ref / UTR', 'Status', 'Paid Amount']],
+    body: [
+      ...expenses.map((exp, idx) => {
+        const alloc = allocMap.get(exp.id);
+        const paidForThis = alloc ? alloc.allocated_amount : Number(exp.amount);
+        const statusStr =
+          alloc && alloc.status === 'partial'
+            ? `Partial\n(${formatPdfINR(exp.amount)})`
+            : 'Settled';
+        const catStr = `${exp.payment_type}\n${exp.category}${
+          exp.sub_category ? ` (${exp.sub_category})` : ''
+        }`;
+        const descStr = exp.merchant_or_payee
+          ? `${exp.merchant_or_payee} — ${exp.description}`
+          : exp.description;
+        return [
+          String(idx + 1),
+          exp.receipt_code,
+          formatDate(exp.expense_date),
+          catStr,
+          descStr.slice(0, 80),
+          exp.payment_id || '-',
+          statusStr,
+          formatPdfINR(paidForThis),
+        ];
+      }),
+      [
+        '',
+        '',
+        '',
+        '',
+        { content: `TOTAL SETTLED (${expenses.length} transactions)`, styles: { fontStyle: 'bold', halign: 'right' } },
+        '',
+        '',
+        { content: formatPdfINR(reimbursement.total_amount), styles: { fontStyle: 'bold', textColor: [2, 132, 199] } },
+      ],
+    ],
+  });
+
+  // All Attached Receipt Screenshots Appendix
   interface PdfProofItem {
     expense: Expense;
     index: number;
@@ -510,7 +601,7 @@ export async function generateReimbursementPdf({
     doc.setFontSize(10.5);
     doc.setTextColor(15, 23, 42);
     doc.text(
-      `Attached Receipts & Payment Proofs (${proofItems.length} total screenshots)`,
+      `Attached Receipt Screenshots & Proofs (${proofItems.length} total photos)`,
       margin,
       topY + 2
     );
@@ -530,7 +621,7 @@ export async function generateReimbursementPdf({
         doc.setFontSize(9.5);
         doc.setTextColor(100, 116, 139);
         doc.text(
-          `${reimbursement.voucher_code} — Receipt Proofs (cont.)`,
+          `${reimbursement.voucher_code} — Transaction Proofs (cont.)`,
           margin,
           topY + 2
         );
@@ -553,11 +644,11 @@ export async function generateReimbursementPdf({
       doc.text(`${item.expense.receipt_code}${photoTag}`, x + 3, y + 5);
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7);
+      doc.setFontSize(6.9);
       doc.setTextColor(71, 85, 105);
-      const subline = `${formatDate(item.expense.expense_date)} | ${formatPdfINR(item.expense.amount)} | ${(
-        item.expense.merchant_or_payee || item.expense.description
-      ).slice(0, 28)}`;
+      const subline = `${formatDate(item.expense.expense_date)} | ${item.expense.payment_type} | ${formatPdfINR(
+        item.expense.amount
+      )} | ${(item.expense.merchant_or_payee || item.expense.description).slice(0, 22)}`;
       doc.text(subline, x + 3, y + 9.5);
 
       const imgBoxX = x + 3;
