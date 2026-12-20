@@ -750,7 +750,43 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      // Text-only message / Test ping
+      // Test ping: use Meta's pre-approved `hello_world` template so it delivers
+      // even before the recipient sends a message (outside the 24h service window).
+      if (action === "test_whatsapp") {
+        const tplResp = await fetch(
+          `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${waToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              messaging_product: "whatsapp",
+              to: toPhone,
+              type: "template",
+              template: {
+                name: "hello_world",
+                language: { code: "en_US" },
+              },
+            }),
+          }
+        );
+        const tplData = await tplResp.json();
+        if (tplResp.ok) {
+          return jsonResponse({
+            ok: true,
+            message_id: tplData?.messages?.[0]?.id || "",
+            message_status: tplData?.messages?.[0]?.message_status || "accepted",
+            to: toPhone,
+            mode: "template_hello_world",
+          });
+        }
+        // If hello_world template isn't available on this WABA, fall through to text send
+        console.warn("hello_world template fallback to text:", tplData?.error?.message);
+      }
+
+      // Text-only message (requires 24h customer service window)
       const textMsg = String(
         body.messageText || "Hello! WhatsApp Cloud API connected to ExpenseTracker (abcofncc.in)."
       );

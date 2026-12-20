@@ -735,27 +735,32 @@ export const IntegrationsPanel: React.FC = () => {
             </div>
           </div>
 
-          <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={waTestTargetPhone}
-              onChange={(e) => setWaTestTargetPhone(e.target.value)}
-              placeholder="Test WhatsApp +91..."
-              className="flex-1 min-w-[150px] bg-black border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono"
-            />
-            <button
-              type="button"
-              onClick={handleTestWhatsApp}
-              disabled={isTestingWa || !status?.whatsapp_configured}
-              className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45"
-            >
-              {isTestingWa ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Send className="w-3.5 h-3.5" />
-              )}
-              <span>Test WhatsApp</span>
-            </button>
+          <div className="pt-2 border-t border-slate-800 space-y-1.5">
+            <label className="block text-[11px] font-medium text-slate-400">
+              Test Recipient Phone Number (with country code, e.g. +917011886476)
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="tel"
+                value={waTestTargetPhone}
+                onChange={(e) => setWaTestTargetPhone(e.target.value)}
+                placeholder="+917011886476"
+                className="flex-1 min-w-[150px] bg-black border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono"
+              />
+              <button
+                type="button"
+                onClick={handleTestWhatsApp}
+                disabled={isTestingWa || !status?.whatsapp_configured}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45"
+              >
+                {isTestingWa ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>Test WhatsApp</span>
+              </button>
+            </div>
           </div>
         </div>
 
