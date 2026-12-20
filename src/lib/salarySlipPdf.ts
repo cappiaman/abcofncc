@@ -107,6 +107,7 @@ export async function buildSalarySlipPdf(
     margin: { top: topY, bottom: bottomMargin, left: margin, right: margin },
     // Ensures letterhead sits underneath even if a table somehow wraps
     willDrawPage: () => lh.ensureLetterhead(),
+    rowPageBreak: 'avoid',
     styles: { overflow: 'linebreak', valign: 'top' },
     headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 8 },
     bodyStyles: { fontSize: 8, textColor: [30, 41, 59], cellPadding: 2.8 },

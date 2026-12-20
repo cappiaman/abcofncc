@@ -190,6 +190,7 @@ export async function buildCaReportPdf({
     margin: { top: topY, bottom: bottomMargin, left: margin, right: margin },
     // MUST use willDrawPage so letterhead renders UNDERNEATH table rows, never on top
     willDrawPage: () => lh.ensureLetterhead(),
+    rowPageBreak: 'avoid',
     styles: { overflow: 'linebreak', valign: 'top' },
     headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 7.2, fontStyle: 'bold' },
     bodyStyles: { fontSize: 7, textColor: [30, 41, 59], cellPadding: 1.8 },
@@ -257,6 +258,7 @@ export async function buildCaReportPdf({
     margin: { top: topY, bottom: bottomMargin, left: margin, right: margin },
     // MUST use willDrawPage so letterhead renders UNDERNEATH continuation rows
     willDrawPage: () => lh.ensureLetterhead(),
+    rowPageBreak: 'avoid',
     styles: { overflow: 'linebreak', valign: 'top' },
     headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontSize: 6.6, fontStyle: 'bold', cellPadding: 1.7 },
     bodyStyles: { fontSize: 6.2, textColor: [30, 41, 59], cellPadding: 1.5 },
