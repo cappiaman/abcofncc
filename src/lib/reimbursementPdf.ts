@@ -8,7 +8,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Company, Expense, ReceiptAttachment, Reimbursement } from '../types';
-import { fetchDriveImagesBase64, getReceiptImageUrl } from './supabase';
+import { fetchDriveImagesBase64, getReceiptImageUrl, supabase } from './supabase';
 import { formatDate } from './utils';
 
 export function getExpenseAttachments(expense: Expense): ReceiptAttachment[] {
@@ -110,11 +110,40 @@ export interface GenerateReimbursementPdfOptions {
 }
 
 export async function generateReimbursementPdf({
-  reimbursement,
-  expenses,
+  reimbursement: initialReimbursement,
+  expenses: initialExpenses,
   company,
   slipLocalPreviewUrl,
 }: GenerateReimbursementPdfOptions): Promise<void> {
+  // 0. Always fetch latest rows from Supabase so drive_file_id / drive_file_url are never stale
+  let reimbursement = initialReimbursement;
+  let expenses = initialExpenses;
+  try {
+    const expIds = Array.from(
+      new Set([
+        ...(initialReimbursement.expense_ids || []),
+        ...initialExpenses.map((e) => e.id),
+      ].filter(Boolean))
+    );
+    const [freshRmbRes, freshExpRes] = await Promise.all([
+      supabase.from('reimbursements').select('*').eq('id', initialReimbursement.id).single(),
+      expIds.length > 0
+        ? supabase.from('expenses').select('*').in('id', expIds)
+        : Promise.resolve({ data: null }),
+    ]);
+    if (freshRmbRes.data) {
+      reimbursement = freshRmbRes.data as Reimbursement;
+    }
+    if (freshExpRes.data && freshExpRes.data.length > 0) {
+      const orderMap = new Map(initialExpenses.map((e, i) => [e.id, i]));
+      expenses = ([...freshExpRes.data] as Expense[]).sort(
+        (a, b) => (orderMap.get(a.id) ?? 999) - (orderMap.get(b.id) ?? 999)
+      );
+    }
+  } catch (err) {
+    console.warn('Could not refresh records before PDF export, using cached:', err);
+  }
+
   // 1. Collect all Google Drive file IDs we need to embed (payout slip + all expense attachments)
   const driveIds = new Set<string>();
   if (reimbursement.payment_slip_drive_id) {

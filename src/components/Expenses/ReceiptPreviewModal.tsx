@@ -50,12 +50,13 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
     ? `https://drive.google.com/thumbnail?id=${activeAttachment.drive_file_id}&sz=w1200`
     : '';
 
+  const driveFailed = driveThumbUrl ? failedSrcs[driveThumbUrl] : true;
   const storageFailed = storageImageUrl ? failedSrcs[storageImageUrl] : true;
   const displayUrl =
-    storageImageUrl && !storageFailed
-      ? storageImageUrl
-      : driveThumbUrl && !failedSrcs[driveThumbUrl]
+    driveThumbUrl && !driveFailed
       ? driveThumbUrl
+      : storageImageUrl && !storageFailed
+      ? storageImageUrl
       : '';
 
   const activeDriveUrl = activeAttachment?.drive_file_url || expense.drive_file_url;

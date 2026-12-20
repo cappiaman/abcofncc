@@ -80,9 +80,18 @@ function getRemainingDue(exp: Expense): number {
   return Math.max(0, Number((Number(exp.amount) - Number(exp.reimbursed_amount || 0)).toFixed(2)));
 }
 
-function getAttachmentPreviewUrl(att: ReceiptAttachment): string {
-  if (att.path) return getReceiptImageUrl(att.path);
-  if (att.drive_file_id) return `https://drive.google.com/thumbnail?id=${att.drive_file_id}&sz=w800`;
+function getAttachmentPreviewUrl(
+  att: ReceiptAttachment,
+  failedUrls: Record<string, boolean> = {}
+): string {
+  const driveThumb = att.drive_file_id
+    ? `https://drive.google.com/thumbnail?id=${att.drive_file_id}&sz=w800`
+    : '';
+  const storageUrl = att.path ? getReceiptImageUrl(att.path) : '';
+
+  // When already archived to Drive, temporary Supabase Storage copy is deleted — prefer Drive thumbnail first
+  if (driveThumb && !failedUrls[driveThumb]) return driveThumb;
+  if (storageUrl && !failedUrls[storageUrl]) return storageUrl;
   return '';
 }
 
@@ -201,6 +210,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     items: ReceiptAttachment[];
     index: number;
   } | null>(null);
+  const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     supabase
@@ -1011,7 +1021,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                             </div>
                             <div className="flex flex-wrap gap-2">
                               {attachments.map((att, idx) => {
-                                const thumbUrl = getAttachmentPreviewUrl(att);
+                                const thumbUrl = getAttachmentPreviewUrl(att, failedImageUrls);
                                 return (
                                   <button
                                     key={`${exp.id}-ss-${idx}`}
@@ -1033,6 +1043,12 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                                       <img
                                         src={thumbUrl}
                                         alt={`${exp.receipt_code} screenshot ${idx + 1}`}
+                                        onError={() =>
+                                          setFailedImageUrls((prev) => ({
+                                            ...prev,
+                                            [thumbUrl]: true,
+                                          }))
+                                        }
                                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                                       />
                                     ) : (
@@ -1451,12 +1467,15 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
             <div className="flex-1 overflow-auto p-4 bg-black flex items-center justify-center min-h-[280px] relative">
               {(() => {
                 const current = galleryState.items[galleryState.index];
-                const imgUrl = current ? getAttachmentPreviewUrl(current) : '';
+                const imgUrl = current ? getAttachmentPreviewUrl(current, failedImageUrls) : '';
                 if (imgUrl) {
                   return (
                     <img
                       src={imgUrl}
                       alt={`Screenshot ${galleryState.index + 1}`}
+                      onError={() =>
+                        setFailedImageUrls((prev) => ({ ...prev, [imgUrl]: true }))
+                      }
                       className="max-w-full max-h-[60vh] object-contain rounded-lg"
                     />
                   );
