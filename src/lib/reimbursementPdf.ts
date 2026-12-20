@@ -48,9 +48,163 @@ export function formatPdfINR(amount: number | string | null | undefined): string
   })}`;
 }
 
+/**
+ * Conservative smart auto-crop for tall phone payment screenshots (PhonePe /
+ * Paytm / GPay / UPI) used ONLY inside generated PDFs — original files in
+ * Google Drive stay 100% untouched for audit compliance.
+ * Removes empty solid-color top/bottom/side margins (and tiny status-bar dead
+ * space on tall 9:18+ screenshots) while preserving all payee, amount, date,
+ * and UTR/Txn ID details.
+ */
+function smartCropReceiptCanvas(srcCanvas: HTMLCanvasElement): HTMLCanvasElement {
+  const sw = srcCanvas.width;
+  const sh = srcCanvas.height;
+  if (sw < 120 || sh < 120) return srcCanvas;
+
+  // Analyze on a fast downsampled grid
+  const aw = Math.min(200, sw);
+  const scale = aw / sw;
+  const ah = Math.max(40, Math.round(sh * scale));
+
+  const sampleCanvas = document.createElement('canvas');
+  sampleCanvas.width = aw;
+  sampleCanvas.height = ah;
+  const sctx = sampleCanvas.getContext('2d');
+  if (!sctx) return srcCanvas;
+  sctx.drawImage(srcCanvas, 0, 0, aw, ah);
+
+  let data: Uint8ClampedArray;
+  try {
+    data = sctx.getImageData(0, 0, aw, ah).data;
+  } catch {
+    return srcCanvas;
+  }
+
+  const pixelAt = (x: number, y: number): [number, number, number] => {
+    const i = (y * aw + x) * 4;
+    return [data[i], data[i + 1], data[i + 2]];
+  };
+
+  const colorDist = (a: [number, number, number], b: [number, number, number]) =>
+    Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+
+  // Average background color along a horizontal band (sampling middle 60%)
+  const sampleBandBg = (rowIdx: number): [number, number, number] => {
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    const xStart = Math.floor(aw * 0.15);
+    const xEnd = Math.floor(aw * 0.85);
+    for (let x = xStart; x < xEnd; x += 2) {
+      const p = pixelAt(x, rowIdx);
+      r += p[0];
+      g += p[1];
+      b += p[2];
+      n++;
+    }
+    return n > 0 ? [r / n, g / n, b / n] : [0, 0, 0];
+  };
+
+  const rowHasContent = (y: number, bg: [number, number, number], thresh = 42, ratio = 0.015) => {
+    let diffCount = 0;
+    for (let x = 0; x < aw; x++) {
+      if (colorDist(pixelAt(x, y), bg) > thresh) {
+        diffCount++;
+      }
+    }
+    return diffCount / aw > ratio;
+  };
+
+  const colHasContent = (x: number, bg: [number, number, number], thresh = 42, ratio = 0.015) => {
+    let diffCount = 0;
+    for (let y = 0; y < ah; y++) {
+      if (colorDist(pixelAt(x, y), bg) > thresh) {
+        diffCount++;
+      }
+    }
+    return diffCount / ah > ratio;
+  };
+
+  // 1. Trim solid blank bottom area (PhonePe/GPay/Paytm huge empty footer)
+  const bottomBg = sampleBandBg(ah - 2);
+  let bottomCut = ah;
+  for (let y = ah - 1; y >= Math.floor(ah * 0.45); y--) {
+    if (rowHasContent(y, bottomBg, 40, 0.012)) {
+      bottomCut = Math.min(ah, y + Math.max(4, Math.round(ah * 0.025)));
+      break;
+    }
+  }
+
+  // 2. Trim top blank margin (gentle — never cut more than 6% on normal receipts)
+  const isTallPhoneScreenshot = sh / sw >= 1.65;
+  const topBg = sampleBandBg(1);
+  let topCut = 0;
+  const maxTopScan = isTallPhoneScreenshot ? Math.floor(ah * 0.14) : Math.floor(ah * 0.08);
+  for (let y = 0; y < maxTopScan; y++) {
+    if (rowHasContent(y, topBg, 42, 0.02)) {
+      topCut = Math.max(0, y - Math.max(2, Math.round(ah * 0.012)));
+      break;
+    }
+  }
+  // Gently drop Android/iOS status bar strip on very tall phone screenshots
+  if (isTallPhoneScreenshot && topCut < Math.floor(ah * 0.032)) {
+    const statusStripEnd = Math.floor(ah * 0.035);
+    const belowStatusBg = sampleBandBg(Math.min(ah - 1, statusStripEnd + 2));
+    if (!rowHasContent(statusStripEnd, belowStatusBg, 45, 0.025)) {
+      topCut = statusStripEnd;
+    }
+  }
+
+  // 3. Trim solid blank side margins
+  const leftBg = pixelAt(1, Math.floor(ah * 0.5));
+  let leftCut = 0;
+  for (let x = 0; x < Math.floor(aw * 0.2); x++) {
+    if (colHasContent(x, leftBg, 42, 0.015)) {
+      leftCut = Math.max(0, x - 3);
+      break;
+    }
+  }
+  const rightBg = pixelAt(aw - 2, Math.floor(ah * 0.5));
+  let rightCut = aw;
+  for (let x = aw - 1; x >= Math.floor(aw * 0.8); x--) {
+    if (colHasContent(x, rightBg, 42, 0.015)) {
+      rightCut = Math.min(aw, x + 3);
+      break;
+    }
+  }
+
+  // Safety checks: never over-crop
+  const cropW = rightCut - leftCut;
+  const cropH = bottomCut - topCut;
+  if (cropW < aw * 0.6 || cropH < ah * 0.42) {
+    return srcCanvas;
+  }
+  // Skip if barely anything would be trimmed (< 4% total area saved)
+  if (cropW >= aw * 0.98 && cropH >= ah * 0.96) {
+    return srcCanvas;
+  }
+
+  const sx = Math.floor(leftCut / scale);
+  const sy = Math.floor(topCut / scale);
+  const cw = Math.min(sw - sx, Math.ceil(cropW / scale));
+  const ch = Math.min(sh - sy, Math.ceil(cropH / scale));
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = cw;
+  outCanvas.height = ch;
+  const octx = outCanvas.getContext('2d');
+  if (!octx) return srcCanvas;
+  octx.fillStyle = '#ffffff';
+  octx.fillRect(0, 0, cw, ch);
+  octx.drawImage(srcCanvas, sx, sy, cw, ch, 0, 0, cw, ch);
+  return outCanvas;
+}
+
 async function normalizeDataUrlToJpeg(
   srcUrl: string,
-  maxDim = 1300
+  maxDim = 1300,
+  autoCrop = false
 ): Promise<{ dataUrl: string; width: number; height: number } | null> {
   return new Promise((resolve) => {
     const img = new Image();
@@ -64,10 +218,10 @@ async function normalizeDataUrlToJpeg(
           w = Math.round(w * ratio);
           h = Math.round(h * ratio);
         }
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
+        const rawCanvas = document.createElement('canvas');
+        rawCanvas.width = w;
+        rawCanvas.height = h;
+        const ctx = rawCanvas.getContext('2d');
         if (!ctx) {
           resolve(null);
           return;
@@ -75,8 +229,10 @@ async function normalizeDataUrlToJpeg(
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
-        resolve({ dataUrl, width: w, height: h });
+
+        const finalCanvas = autoCrop ? smartCropReceiptCanvas(rawCanvas) : rawCanvas;
+        const dataUrl = finalCanvas.toDataURL('image/jpeg', 0.88);
+        resolve({ dataUrl, width: finalCanvas.width, height: finalCanvas.height });
       } catch {
         resolve(null);
       }
@@ -754,10 +910,13 @@ export async function buildReimbursementPdf({
       const att = atts[i];
       let loaded: { dataUrl: string; width: number; height: number } | null = null;
       if (att.drive_file_id && driveBase64Map[att.drive_file_id]) {
-        loaded = await normalizeDataUrlToJpeg(driveBase64Map[att.drive_file_id]);
+        loaded = await normalizeDataUrlToJpeg(driveBase64Map[att.drive_file_id], 1200, true);
       }
       if (!loaded && att.path) {
-        loaded = await fetchUrlAsJpeg(getReceiptImageUrl(att.path));
+        const fetched = await fetchUrlAsJpeg(getReceiptImageUrl(att.path), 1200);
+        if (fetched) {
+          loaded = await normalizeDataUrlToJpeg(fetched.dataUrl, 1200, true);
+        }
       }
       proofItems.push({
         expense: exp,
@@ -772,75 +931,80 @@ export async function buildReimbursementPdf({
   if (proofItems.length > 0) {
     lh.addPage();
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(9.5);
     doc.setTextColor(15, 23, 42);
     doc.text(
-      safePdfText(`Attached Receipt Screenshots & Proofs (${proofItems.length} total photos)`),
+      safePdfText(`Attached Receipt Screenshots & Proofs (${proofItems.length} photos — auto-cropped)`),
       margin,
-      topY + 2
+      topY + 1.5
     );
 
-    const colGap = 6;
-    const colWidth = (contentWidth - colGap) / 2;
-    const headerOffset = topY + 8;
+    // Compact 3×3 grid (9 proofs per page instead of 4!) paired with auto-cropped UPI screenshots
+    const cols = 3;
+    const rows = 3;
+    const perPage = cols * rows;
+    const colGap = 4;
+    const rowGap = 3.5;
+    const colWidth = (contentWidth - colGap * (cols - 1)) / cols; // ~58mm each
+    const headerOffset = topY + 6;
     const usableH = maxBodyY - headerOffset;
-    const cardHeight = Math.min(92, (usableH - 6) / 2);
+    const cardHeight = Math.min(64, (usableH - rowGap * (rows - 1)) / rows);
 
     for (let i = 0; i < proofItems.length; i++) {
       const item = proofItems[i];
-      const posOnPage = i % 4;
+      const posOnPage = i % perPage;
       if (i > 0 && posOnPage === 0) {
         lh.addPage();
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9.5);
+        doc.setFontSize(9);
         doc.setTextColor(100, 116, 139);
         doc.text(
           safePdfText(`${reimbursement.voucher_code} — Transaction Proofs (cont.)`),
           margin,
-          topY + 2
+          topY + 1.5
         );
       }
 
-      const col = posOnPage % 2;
-      const row = Math.floor(posOnPage / 2);
+      const col = posOnPage % cols;
+      const row = Math.floor(posOnPage / cols);
       const x = margin + col * (colWidth + colGap);
-      const y = headerOffset + row * (cardHeight + 6);
+      const y = headerOffset + row * (cardHeight + rowGap);
 
       doc.setDrawColor(203, 213, 225);
       doc.setFillColor(248, 250, 252);
-      doc.roundedRect(x, y, colWidth, cardHeight, 2, 2, 'FD');
+      doc.roundedRect(x, y, colWidth, cardHeight, 1.5, 1.5, 'FD');
 
-      const innerW = colWidth - 6;
+      const innerW = colWidth - 3.6;
       const photoTag =
-        item.totalForExpense > 1 ? ` (Photo ${item.index}/${item.totalForExpense})` : '';
+        item.totalForExpense > 1 ? ` (${item.index}/${item.totalForExpense})` : '';
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.6);
+      doc.setFontSize(6.2);
       doc.setTextColor(15, 23, 42);
       const codeLines = (doc.splitTextToSize(
         safePdfText(`${item.expense.receipt_code}${photoTag}`),
         innerW
-      ) as string[]).slice(0, 2);
-      doc.text(codeLines, x + 3, y + 4.8, { lineHeightFactor: 1.15 });
+      ) as string[]).slice(0, 1);
+      doc.text(codeLines, x + 1.8, y + 3.6);
 
-      const subStartY = y + 4.8 + codeLines.length * 3.1;
+      const subStartY = y + 6.4;
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.6);
+      doc.setFontSize(5.4);
       doc.setTextColor(71, 85, 105);
       const subline = safePdfText(
-        `${formatDate(item.expense.expense_date)} | ${item.expense.payment_type} | ${formatPdfINR(
-          item.expense.amount
-        )} | ${item.expense.merchant_or_payee || item.expense.description || '-'}`
+        `${formatDate(item.expense.expense_date)} | ${formatPdfINR(item.expense.amount)} | ${
+          item.expense.merchant_or_payee || item.expense.description || '-'
+        }`
       );
-      const subLines = (doc.splitTextToSize(subline, innerW) as string[]).slice(0, 2);
-      doc.text(subLines, x + 3, subStartY, { lineHeightFactor: 1.15 });
+      const subLines = (doc.splitTextToSize(subline, innerW) as string[]).slice(0, 1);
+      doc.text(subLines, x + 1.8, subStartY);
 
       const driveUrl = item.attachment.drive_file_url || item.expense.drive_file_url;
-      const imgBoxX = x + 3;
-      const imgBoxY = subStartY + subLines.length * 2.8 + 1;
-      const linkReserve = driveUrl ? 6 : 2.5;
+      const imgBoxX = x + 1.8;
+      const imgBoxY = subStartY + 1.4;
+      const linkReserve = driveUrl ? 4.4 : 1.5;
       const imgBoxW = innerW;
-      const imgBoxH = Math.max(20, y + cardHeight - linkReserve - imgBoxY);
+      const imgBoxH = Math.max(18, y + cardHeight - linkReserve - imgBoxY);
 
       if (item.imgData) {
         const scale = Math.min(imgBoxW / item.imgData.width, imgBoxH / item.imgData.height);
@@ -850,10 +1014,10 @@ export async function buildReimbursementPdf({
         const offsetY = imgBoxY + (imgBoxH - drawH) / 2;
         doc.addImage(item.imgData.dataUrl, 'JPEG', offsetX, offsetY, drawW, drawH);
       } else {
-        doc.setFontSize(7.2);
+        doc.setFontSize(6);
         doc.setTextColor(148, 163, 184);
         doc.text(
-          'Open link below to view in Google Drive',
+          'Open Drive link below',
           x + colWidth / 2,
           imgBoxY + imgBoxH / 2,
           { align: 'center' }
@@ -861,9 +1025,9 @@ export async function buildReimbursementPdf({
       }
 
       if (driveUrl) {
-        doc.setFontSize(6.6);
+        doc.setFontSize(5.4);
         doc.setTextColor(2, 132, 199);
-        doc.textWithLink('Open Original in Google Drive', x + 3, y + cardHeight - 2.5, {
+        doc.textWithLink('Open Original in Drive', x + 1.8, y + cardHeight - 1.8, {
           url: driveUrl,
         });
       }
