@@ -27,6 +27,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { Company, DEFAULT_COMPANIES, Expense, Reimbursement } from '../../types';
 import { buildCaReportPdf, generateCaReportPdf } from '../../lib/caReportPdf';
+import { generateNextDocumentNumber } from '../../lib/docNumbers';
 import { getDigitalSignatureEmailFooter } from '../../lib/reimbursementPdf';
 import {
   fetchCommsStatus,
@@ -373,8 +374,15 @@ export const CAPanel: React.FC<CAPanelProps> = ({
   const handleDownloadCaPdf = async () => {
     setIsExportingPdf(true);
     try {
+      const targetComp = companyFilter ? selectedCompany : undefined;
+      const docNumber = await generateNextDocumentNumber(
+        'ca_report',
+        targetComp?.code || 'ALL',
+        new Date().toISOString().slice(0, 10)
+      );
       await generateCaReportPdf({
-        company: companyFilter ? selectedCompany : undefined,
+        company: targetComp,
+        docNumber,
         periodLabel,
         financialYearLabel: fyLabel,
         expenses: filteredExpenses,
@@ -427,8 +435,15 @@ export const CAPanel: React.FC<CAPanelProps> = ({
     setSendFeedback(null);
     setIsSendingPkg(true);
     try {
+      const targetComp = companyFilter ? selectedCompany : undefined;
+      const docNumber = await generateNextDocumentNumber(
+        'ca_report',
+        targetComp?.code || 'ALL',
+        new Date().toISOString().slice(0, 10)
+      );
       const pdf = await buildCaReportPdf({
-        company: companyFilter ? selectedCompany : undefined,
+        company: targetComp,
+        docNumber,
         periodLabel,
         financialYearLabel: fyLabel,
         expenses: filteredExpenses,

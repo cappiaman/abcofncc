@@ -23,6 +23,7 @@ import { formatDate } from './utils';
 
 export interface BuildCaReportPdfOptions {
   company?: Company;
+  docNumber?: string;
   periodLabel: string;
   financialYearLabel: string;
   expenses: Expense[];
@@ -32,6 +33,7 @@ export interface BuildCaReportPdfOptions {
 
 export async function buildCaReportPdf({
   company,
+  docNumber,
   periodLabel,
   financialYearLabel,
   expenses,
@@ -87,7 +89,9 @@ export async function buildCaReportPdf({
   doc.setFontSize(8);
   doc.setTextColor(186, 230, 253);
   doc.text(
-    `${company?.name || 'All Group Companies'}   |   ${financialYearLabel}   |   Period: ${periodLabel}`,
+    `${company?.name || 'All Group Companies'}${
+      docNumber ? `   |   Report No: ${docNumber}` : ''
+    }   |   ${financialYearLabel}   |   Period: ${periodLabel}`,
     margin + 4,
     y + 13.5
   );

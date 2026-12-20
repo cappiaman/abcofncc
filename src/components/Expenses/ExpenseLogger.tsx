@@ -29,6 +29,7 @@ import {
   supabase,
 } from '../../lib/supabase';
 import { getTodayDateStr, getCurrentTimeStr, formatINR } from '../../lib/utils';
+import { generateNextDocumentNumber } from '../../lib/docNumbers';
 import { compressReceiptImage } from '../../lib/imageCompression';
 import { ProjectMultiSelect } from '../Projects/ProjectMultiSelect';
 import {
@@ -509,8 +510,13 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
         }
       }
 
-      // 1. Generate unique receipt code: {COMPANY_CODE}-{YYYYMMDD}-{SEQUENCE}
+      // 1. Generate unique receipt code AND sequential year-prefixed doc number
       const receiptCode = await getNextReceiptCode(selectedCompany.code, expenseDate);
+      const docNumber = await generateNextDocumentNumber(
+        'expense_slip',
+        selectedCompany.code,
+        expenseDate
+      );
 
       // 2. Upload ALL attached screenshots to temporary Supabase Storage (full uncompressed resolution)
       const attachments: ReceiptAttachment[] = [];
@@ -535,6 +541,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
         .from('expenses')
         .insert({
           receipt_code: receiptCode,
+          doc_number: docNumber,
           company_id: finalCompanyId,
           user_id: user.id,
           project_id: projectIds[0] || null,
@@ -578,7 +585,7 @@ export const ExpenseLogger: React.FC<ExpenseLoggerProps> = ({
           : 'Live sync to Google Sheets & Drive initiated.';
 
       setSuccessMessage(
-        `Expense successfully logged! Receipt Code: ${receiptCode}. ${uploadedCountMsg}`
+        `Expense logged! Receipt: ${receiptCode} (Doc #: ${docNumber}). ${uploadedCountMsg}`
       );
 
       // Notify parent & reset form after a brief delay

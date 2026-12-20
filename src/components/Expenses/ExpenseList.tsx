@@ -69,7 +69,9 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   selectedCompanyId,
   onOpenReimbursementHistory,
 }) => {
-  const { user, isAdmin, canManageReimbursements } = useAuth();
+  const { user, isAdmin, canManageReimbursements, hasPermission } = useAuth();
+  const canViewAllExpenses =
+    isAdmin || hasPermission('view_all_expenses') || hasPermission('ca_reports');
   const effectiveCompanies = companies && companies.length > 0 ? companies : DEFAULT_COMPANIES;
   const filterCategoryOptions = Array.from(
     new Set([
@@ -138,8 +140,10 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
     }
   };
 
-  // Filter expenses
+  // Filter expenses (Workers see strictly their own uploaded transactions unless view_all_expenses is granted)
   const filteredExpenses = expenses.filter((exp) => {
+    if (!canViewAllExpenses && user?.id && exp.user_id !== user.id) return false;
+
     // Company
     const compFilter = filterCompany || selectedCompanyId;
     if (compFilter && exp.company_id !== compFilter) return false;

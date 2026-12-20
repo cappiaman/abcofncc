@@ -2,8 +2,71 @@
 // APPLICATION TYPE DEFINITIONS
 // ==============================================================================
 
-export type UserRole = 'admin' | 'secondary_admin' | 'member';
+export type UserRole = 'admin' | 'secondary_admin' | 'ca' | 'member';
 export type UserStatus = 'pending' | 'approved' | 'rejected' | 'deactivated';
+
+export type PermissionKey =
+  | 'log_expense'
+  | 'view_own_history'
+  | 'view_all_expenses'
+  | 'reimbursements_manage'
+  | 'reimbursement_history_all'
+  | 'ca_reports'
+  | 'projects_view'
+  | 'projects_edit'
+  | 'summary_reports'
+  | 'hr_manage'
+  | 'my_account'
+  | 'edit_doc_refs';
+
+export type UserPermissions = Partial<Record<PermissionKey, boolean>>;
+
+export interface AppSettings {
+  id: string;
+  signup_default_role: 'member' | 'ca' | 'secondary_admin';
+  signup_default_permissions: UserPermissions;
+  updated_by?: string | null;
+  updated_at?: string;
+}
+
+export type DocumentSequenceType = 'expense_slip' | 'payment_slip' | 'salary_slip' | 'ca_report';
+
+export interface DocumentSequenceConfig {
+  id: DocumentSequenceType;
+  label: string;
+  prefix: string;
+  year_mode: 'cal_year' | 'fin_year';
+  include_company_code: boolean;
+  separator: string;
+  padding: number;
+  last_year_key: string;
+  last_number: number;
+  year_counters?: Record<string, number>;
+  updated_at?: string;
+}
+
+export interface SalarySlip {
+  id: string;
+  slip_number: string;
+  company_id?: string | null;
+  user_id?: string | null;
+  employee_name: string;
+  employee_code?: string;
+  designation?: string;
+  pay_period: string;
+  pay_date: string;
+  working_days?: number;
+  basic_pay: number;
+  allowances: number;
+  deductions: number;
+  net_pay: number;
+  payment_method?: string;
+  payment_reference?: string;
+  notes?: string;
+  created_by?: string | null;
+  created_by_name?: string;
+  created_at: string;
+}
 
 export interface Profile {
   id: string;
@@ -32,6 +95,7 @@ export interface Profile {
   address?: string;
   hr_notes?: string;
   working_days_override?: number | null;
+  permissions?: UserPermissions;
   created_at: string;
   updated_at: string;
 }
@@ -185,6 +249,7 @@ export type ExpenseReviewStatus = 'pending' | 'disapproved' | 'resubmitted' | 'a
 export interface Expense {
   id: string;
   receipt_code: string;
+  doc_number?: string;
   company_id: string;
   user_id: string;
   project_id?: string | null;
@@ -294,6 +359,7 @@ export interface ReimbursementAllocation {
 export interface Reimbursement {
   id: string;
   voucher_code: string;
+  doc_number?: string;
   company_id: string;
   recipient_user_id?: string | null;
   recipient_name: string;

@@ -15,6 +15,7 @@ import {
   Clock,
   Download,
   Filter,
+  Hash,
   History,
   Mail,
   MessageSquare,
@@ -32,6 +33,7 @@ import { formatDate, formatINR } from '../../lib/utils';
 import { ReceiptPreviewModal } from '../Expenses/ReceiptPreviewModal';
 import { SendVoucherModal } from './SendVoucherModal';
 import { RevokeVoucherModal } from './RevokeVoucherModal';
+import { EditVoucherRefModal } from './EditVoucherRefModal';
 
 interface ReimbursementHistoryProps {
   expenses: Expense[];
@@ -52,7 +54,12 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
   onBackToPayouts,
   onOpenIntegrationsSetup,
 }) => {
-  const { user, profile, canManageReimbursements } = useAuth();
+  const { user, profile, canManageReimbursements, hasPermission } = useAuth();
+  const canViewAllHistory =
+    canManageReimbursements ||
+    hasPermission('reimbursement_history_all') ||
+    hasPermission('ca_reports');
+  const canEditRefs = hasPermission('edit_doc_refs');
   const effectiveCompanies = companies.length > 0 ? companies : DEFAULT_COMPANIES;
 
   const [profilesList, setProfilesList] = useState<Profile[]>([]);
@@ -75,6 +82,7 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
     reimbursement: Reimbursement;
     linkedExpenses: Expense[];
   } | null>(null);
+  const [editingRefVoucher, setEditingRefVoucher] = useState<Reimbursement | null>(null);
 
   useEffect(() => {
     setCompanyFilter(selectedCompanyId || '');
@@ -103,7 +111,7 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
     const myName = (profile?.full_name || '').toLowerCase();
 
     return reimbursements.filter((rmb) => {
-      if (!canManageReimbursements) {
+      if (!canViewAllHistory) {
         const matchesUser =
           (user?.id && rmb.recipient_user_id === user.id) ||
           (myEmail && (rmb.recipient_email || '').toLowerCase() === myEmail) ||
@@ -155,7 +163,7 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
   const personalPendingStats = useMemo(() => {
     const scopeExpenses = expenses.filter((exp) => {
       if (companyFilter && exp.company_id !== companyFilter) return false;
-      if (!canManageReimbursements && user?.id && exp.user_id !== user.id) return false;
+      if (!canViewAllHistory && user?.id && exp.user_id !== user.id) return false;
       return exp.paid_from === 'Personal Account' || exp.paid_from === 'Personal Cash';
     });
 
@@ -420,6 +428,11 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
                       >
                         {rmb.voucher_code}
                       </span>
+                      {rmb.doc_number && (
+                        <span className="px-2 py-0.5 rounded-lg bg-sky-500/10 border border-sky-500/30 font-mono text-[10px] text-sky-300">
+                          {rmb.doc_number}
+                        </span>
+                      )}
                       {isRevoked ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
                           REVOKED • REVERSED ({revokedVouchers.length > 0 ? 'AUDIT TRAIL' : ''})
@@ -563,6 +576,17 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
                           <span>WhatsApp PDF</span>
                         </button>
 
+                        {canEditRefs && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingRefVoucher(rmb)}
+                            className="px-3 py-2 rounded-xl bg-black border border-slate-700 hover:border-sky-400 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5"
+                          >
+                            <Hash className="w-3.5 h-3.5 text-sky-400" />
+                            <span>Edit Ref #</span>
+                          </button>
+                        )}
+
                         {!isRevoked && (
                           <button
                             type="button"
@@ -652,6 +676,13 @@ export const ReimbursementHistory: React.FC<ReimbursementHistoryProps> = ({
         onRevoked={() => {
           onRefresh?.();
         }}
+      />
+
+      {/* Admin Edit Transaction Reference Modal */}
+      <EditVoucherRefModal
+        reimbursement={editingRefVoucher}
+        onClose={() => setEditingRefVoucher(null)}
+        onSaved={() => onRefresh?.()}
       />
     </div>
   );

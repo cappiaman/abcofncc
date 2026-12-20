@@ -55,7 +55,8 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
   onProjectsChanged,
   selectedCompanyId,
 }) => {
-  const { user, isAdmin } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const canEditProjects = hasPermission('projects_edit');
 
   const effectiveCompanies = companies && companies.length > 0 ? companies : DEFAULT_COMPANIES;
 
@@ -306,14 +307,16 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
             <ExternalLink className="w-3 h-3 opacity-70" />
           </a>
 
-          {/* Create Project Button (Always Visible) */}
-          <button
-            onClick={handleOpenCreate}
-            className="flex-1 sm:flex-initial py-2 sm:py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-lg shadow-sky-600/25 transition-all active:scale-95"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Create Project</span>
-          </button>
+          {/* Create Project Button (Admin / projects_edit only) */}
+          {canEditProjects && (
+            <button
+              onClick={handleOpenCreate}
+              className="flex-1 sm:flex-initial py-2 sm:py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-lg shadow-sky-600/25 transition-all active:scale-95"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Create Project</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -562,24 +565,26 @@ export const ProjectManager: React.FC<ProjectManagerProps> = ({
                     </div>
                   )}
 
-                  {/* Actions (Always accessible to logged in users) */}
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
-                    <button
-                      onClick={() => handleOpenEdit(p)}
-                      className="py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleDeleteProject(p)}
-                      className="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400 text-xs font-medium flex items-center gap-1.5 transition-colors"
-                      title="Delete Project"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Delete
-                    </button>
-                  </div>
+                  {/* Actions (Admin / projects_edit only) */}
+                  {canEditProjects && (
+                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+                      <button
+                        onClick={() => handleOpenEdit(p)}
+                        className="py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => handleDeleteProject(p)}
+                        className="py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-rose-400 text-xs font-medium flex items-center gap-1.5 transition-colors"
+                        title="Delete Project"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             );

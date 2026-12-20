@@ -320,9 +320,9 @@ export async function buildReimbursementPdf({
   doc.setFontSize(8.1);
   doc.setTextColor(isRevoked ? 254 : 186, isRevoked ? 205 : 230, isRevoked ? 211 : 253);
   doc.text(
-    `Voucher: ${reimbursement.voucher_code}   |   Period: ${periodLabel}   |   Dated: ${formatDate(
-      reimbursement.payment_date
-    )}`,
+    `Voucher: ${reimbursement.voucher_code}${
+      reimbursement.doc_number ? `   |   Doc No: ${reimbursement.doc_number}` : ''
+    }   |   Period: ${periodLabel}   |   Dated: ${formatDate(reimbursement.payment_date)}`,
     margin + 4,
     cursorY + 12.8
   );

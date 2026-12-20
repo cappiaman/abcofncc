@@ -37,7 +37,15 @@ import { supabase, isConfigured } from './lib/supabase';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 
 const MainContent: React.FC = () => {
-  const { user, profile, isLoading, isAdmin, canManageReimbursements } = useAuth();
+  const { user, profile, isLoading, isAdmin, canManageReimbursements, hasPermission } = useAuth();
+  const canLogExpense = hasPermission('log_expense');
+  const canViewHistory =
+    hasPermission('view_own_history') || hasPermission('view_all_expenses');
+  const canViewCa = hasPermission('ca_reports');
+  const canViewProjects =
+    hasPermission('projects_view') || hasPermission('projects_edit');
+  const canViewSummary = hasPermission('summary_reports');
+  const canAccessAdminOrHr = isAdmin || hasPermission('hr_manage');
 
   const [activeTab, setActiveTab] = useState<NavTab>('log');
 
@@ -257,6 +265,14 @@ const MainContent: React.FC = () => {
     (e) => user?.id && e.user_id === user.id && e.review_status === 'disapproved'
   );
 
+  // Route user to an allowed default tab if current tab isn't permitted for their role (e.g. CA lands on CA & Govt Reports)
+  useEffect(() => {
+    if (!user || isLoading || !profile) return;
+    if (profile.role === 'ca' && activeTab === 'log' && !canLogExpense && canViewCa) {
+      setActiveTab('ca_panel');
+    }
+  }, [user, profile?.role, isLoading, canLogExpense, canViewCa]);
+
   // Intercept Microsoft Outlook OAuth redirect callback (`?code=...&state=outlook_oauth_abcofncc`)
   useEffect(() => {
     if (!user || !isAdmin) return;
@@ -464,7 +480,7 @@ const MainContent: React.FC = () => {
           </button>
         </div>
       )}
-      {activeTab === 'log' && (
+      {activeTab === 'log' && canLogExpense && (
         <ExpenseLogger
           companies={companies}
           projects={projects}
@@ -479,7 +495,7 @@ const MainContent: React.FC = () => {
         />
       )}
 
-      {activeTab === 'history' && (
+      {activeTab === 'history' && canViewHistory && (
         <ExpenseList
           expenses={expenses}
           companies={companies}
@@ -537,7 +553,7 @@ const MainContent: React.FC = () => {
         />
       )}
 
-      {activeTab === 'ca_panel' && canManageReimbursements && (
+      {activeTab === 'ca_panel' && canViewCa && (
         <CAPanel
           expenses={expenses}
           reimbursements={reimbursements}
@@ -554,7 +570,7 @@ const MainContent: React.FC = () => {
         />
       )}
 
-      {activeTab === 'projects' && (
+      {activeTab === 'projects' && canViewProjects && (
         <ProjectManager
           projects={projects}
           companies={companies}
@@ -564,7 +580,7 @@ const MainContent: React.FC = () => {
         />
       )}
 
-      {activeTab === 'summary' && (
+      {activeTab === 'summary' && canViewSummary && (
         <SummaryDashboard
           expenses={expenses}
           companies={companies}
@@ -586,7 +602,7 @@ const MainContent: React.FC = () => {
         />
       )}
 
-      {activeTab === 'admin' && isAdmin && (
+      {activeTab === 'admin' && canAccessAdminOrHr && (
         <AdminPanel
           companies={companies}
           categories={categories}

@@ -30,12 +30,46 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onTabChange,
   pendingApprovalCount = 0,
 }) => {
-  const { isAdmin, canManageReimbursements } = useAuth();
+  const { isAdmin, hasPermission } = useAuth();
+  const canLogExpense = hasPermission('log_expense');
+  const canViewHistory =
+    hasPermission('view_own_history') || hasPermission('view_all_expenses');
+  const canManageReimb = hasPermission('reimbursements_manage');
+  const canViewReimbHistory =
+    canManageReimb ||
+    hasPermission('reimbursement_history_all') ||
+    hasPermission('my_account');
+  const canViewCa = hasPermission('ca_reports');
+  const canViewProjects =
+    hasPermission('projects_view') || hasPermission('projects_edit');
+  const canViewSummary = hasPermission('summary_reports');
+  const canViewMyAccount = hasPermission('my_account');
+  const canAccessHrOrAdmin = isAdmin || hasPermission('hr_manage');
 
   const navItems = [
-    { id: 'log' as NavTab, label: 'Log Expense', description: 'AI Scan & Manual Entry', icon: PlusCircle },
-    { id: 'history' as NavTab, label: 'Expense History', description: 'All Records & Sync Status', icon: History },
-    ...(canManageReimbursements
+    ...(canLogExpense
+      ? [
+          {
+            id: 'log' as NavTab,
+            label: 'Log Expense',
+            description: 'AI Scan & Payment Requests',
+            icon: PlusCircle,
+          },
+        ]
+      : []),
+    ...(canViewHistory
+      ? [
+          {
+            id: 'history' as NavTab,
+            label: hasPermission('view_all_expenses') ? 'Expense History' : 'My Transactions',
+            description: hasPermission('view_all_expenses')
+              ? 'All Records & Sync Status'
+              : 'My Uploaded Bills & Chat',
+            icon: History,
+          },
+        ]
+      : []),
+    ...(canManageReimb
       ? [
           {
             id: 'reimbursements' as NavTab,
@@ -45,13 +79,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           },
         ]
       : []),
-    {
-      id: 'reimbursement_history' as NavTab,
-      label: 'Reimbursement History',
-      description: canManageReimbursements ? 'Settled & Revoked Slips' : 'My Payouts & CA PDFs',
-      icon: FileCheck2,
-    },
-    ...(canManageReimbursements
+    ...(canViewReimbHistory
+      ? [
+          {
+            id: 'reimbursement_history' as NavTab,
+            label: hasPermission('reimbursement_history_all')
+              ? 'Reimbursement History'
+              : 'My Payouts',
+            description: hasPermission('reimbursement_history_all')
+              ? 'Settled & Revoked Slips'
+              : 'My Received Payout Slips',
+            icon: FileCheck2,
+          },
+        ]
+      : []),
+    ...(canViewCa
       ? [
           {
             id: 'ca_panel' as NavTab,
@@ -61,11 +103,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
           },
         ]
       : []),
-    { id: 'projects' as NavTab, label: 'Projects', description: 'Clients, Budgets & Spending', icon: FolderKanban },
-    { id: 'summary' as NavTab, label: 'Summary & Reports', description: 'Reimbursements & Breakdown', icon: BarChart3 },
-    { id: 'account' as NavTab, label: 'My Account & HR', description: 'Joining, Worked Days & Bank/UPI', icon: UserCheck },
-    ...(isAdmin
-      ? [{ id: 'admin' as NavTab, label: 'Admin Dashboard', description: 'Users, Roles & Companies', icon: ShieldCheck }]
+    ...(canViewProjects
+      ? [
+          {
+            id: 'projects' as NavTab,
+            label: 'Projects',
+            description: hasPermission('projects_edit')
+              ? 'Clients, Budgets & Edit'
+              : 'View Project Details',
+            icon: FolderKanban,
+          },
+        ]
+      : []),
+    ...(canViewSummary
+      ? [
+          {
+            id: 'summary' as NavTab,
+            label: 'Summary & Reports',
+            description: 'Reimbursements & Breakdown',
+            icon: BarChart3,
+          },
+        ]
+      : []),
+    ...(canViewMyAccount
+      ? [
+          {
+            id: 'account' as NavTab,
+            label: 'My Account & HR',
+            description: 'Joining, Worked Days & Photo',
+            icon: UserCheck,
+          },
+        ]
+      : []),
+    ...(canAccessHrOrAdmin
+      ? [
+          {
+            id: 'admin' as NavTab,
+            label: isAdmin ? 'Admin Dashboard' : 'HR & Salary Slips',
+            description: isAdmin
+              ? 'Access, Doc Numbers & HR'
+              : 'Employee HR & Salary Slips',
+            icon: ShieldCheck,
+          },
+        ]
       : []),
   ];
 

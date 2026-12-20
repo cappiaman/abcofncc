@@ -5,7 +5,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase, isConfigured } from '../lib/supabase';
-import { Profile } from '../types';
+import { PermissionKey, Profile } from '../types';
+import { resolveEffectivePermissions } from '../lib/permissions';
 
 interface AuthContextType {
   user: User | null;
@@ -14,7 +15,10 @@ interface AuthContextType {
   isLoading: boolean;
   isAdmin: boolean;
   isSecondaryAdmin: boolean;
+  isCA: boolean;
   canManageReimbursements: boolean;
+  permissions: Record<PermissionKey, boolean>;
+  hasPermission: (key: PermissionKey) => boolean;
   isApproved: boolean;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -132,7 +136,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const isAdmin = Boolean(isApproved && (profile?.role === 'admin' || !profile?.role));
   const isSecondaryAdmin = Boolean(isApproved && profile?.role === 'secondary_admin');
-  const canManageReimbursements = isAdmin || isSecondaryAdmin;
+  const isCA = Boolean(isApproved && profile?.role === 'ca');
+  const permissions = resolveEffectivePermissions(profile);
+  const hasPermission = (key: PermissionKey) => Boolean(isApproved && (isAdmin || permissions[key]));
+  const canManageReimbursements = hasPermission('reimbursements_manage');
 
   return (
     <AuthContext.Provider
@@ -143,7 +150,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         isAdmin,
         isSecondaryAdmin,
+        isCA,
         canManageReimbursements,
+        permissions,
+        hasPermission,
         isApproved,
         signOut,
         refreshProfile,

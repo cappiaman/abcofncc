@@ -37,6 +37,8 @@ import { ExpenseClarificationModal } from '../Expenses/ExpenseClarificationModal
 import { ExpenseChatModal } from '../Expenses/ExpenseChatModal';
 import { SendVoucherModal } from './SendVoucherModal';
 import { RevokeVoucherModal } from './RevokeVoucherModal';
+import { EditVoucherRefModal } from './EditVoucherRefModal';
+import { generateNextDocumentNumber } from '../../lib/docNumbers';
 import {
   BadgeIndianRupee,
   Building2,
@@ -50,6 +52,7 @@ import {
   Download,
   ExternalLink,
   FileDown,
+  Hash,
   History,
   Images,
   Mail,
@@ -149,7 +152,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   onOpenReimbursementHistory,
   onOpenIntegrationsSetup,
 }) => {
-  const { user, profile } = useAuth();
+  const { user, profile, hasPermission } = useAuth();
+  const canEditRefs = hasPermission('edit_doc_refs');
   const effectiveCompanies = companies && companies.length > 0 ? companies : DEFAULT_COMPANIES;
 
   // Separate Approval Queue vs Settle Approved Queue vs Already Paid History
@@ -210,6 +214,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     reimbursement: Reimbursement;
     linkedExpenses: Expense[];
   } | null>(null);
+  const [editingRefVoucher, setEditingRefVoucher] = useState<Reimbursement | null>(null);
 
   useEffect(() => {
     supabase
@@ -577,6 +582,11 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     setIsSettling(true);
     try {
       const voucherCode = await getNextReimbursementCode(companyObj.code, paymentDate);
+      const docNumber = await generateNextDocumentNumber(
+        'payment_slip',
+        companyObj.code,
+        paymentDate
+      );
       const slipPath = await uploadReceiptFile(
         slipFile,
         `reimbursements/${companyObj.code}`,
@@ -608,6 +618,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         .from('reimbursements')
         .insert({
           voucher_code: voucherCode,
+          doc_number: docNumber,
           company_id: targetCompanyId,
           recipient_user_id: resolvedRecipientUserId || null,
           recipient_name: finalRecipientName,
@@ -1714,6 +1725,11 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                           >
                             {rmb.voucher_code}
                           </span>
+                          {rmb.doc_number && (
+                            <span className="px-2 py-0.5 rounded-lg bg-sky-500/10 border border-sky-500/30 font-mono text-[10px] text-sky-300">
+                              {rmb.doc_number}
+                            </span>
+                          )}
                           {isRevoked ? (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
                               REVOKED • REVERSED
@@ -1848,6 +1864,17 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                           <MessageSquare className="w-3.5 h-3.5" />
                           <span>WhatsApp PDF</span>
                         </button>
+
+                        {canEditRefs && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingRefVoucher(rmb)}
+                            className="px-3 py-2 rounded-xl bg-black border border-slate-700 hover:border-sky-400 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5"
+                          >
+                            <Hash className="w-3.5 h-3.5 text-sky-400" />
+                            <span>Edit Ref #</span>
+                          </button>
+                        )}
 
                         {!isRevoked && (
                           <button
@@ -2097,6 +2124,13 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           setLastSettled(null);
           onRefresh();
         }}
+      />
+
+      {/* Admin Edit Transaction Reference Modal */}
+      <EditVoucherRefModal
+        reimbursement={editingRefVoucher}
+        onClose={() => setEditingRefVoucher(null)}
+        onSaved={onRefresh}
       />
     </div>
   );

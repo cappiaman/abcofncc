@@ -18,6 +18,7 @@ import {
   PaidFromSource,
 } from '../../types';
 import { supabase, triggerExpenseSync } from '../../lib/supabase';
+import { useAuth } from '../../context/AuthContext';
 import { getExpenseProjectIds } from '../../lib/utils';
 import { ProjectMultiSelect } from '../Projects/ProjectMultiSelect';
 import { X, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
@@ -39,7 +40,11 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const { hasPermission } = useAuth();
+  const canEditRefs = hasPermission('edit_doc_refs');
   const [companyId, setCompanyId] = useState<string>('');
+  const [receiptCode, setReceiptCode] = useState<string>('');
+  const [docNumber, setDocNumber] = useState<string>('');
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [amount, setAmount] = useState<string>('');
   const [expenseDate, setExpenseDate] = useState<string>('');
@@ -58,6 +63,8 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
   useEffect(() => {
     if (!expense) return;
     setCompanyId(expense.company_id);
+    setReceiptCode(expense.receipt_code || '');
+    setDocNumber(expense.doc_number || '');
     setProjectIds(getExpenseProjectIds(expense));
     setAmount(expense.amount.toString());
     setExpenseDate(expense.expense_date);
@@ -109,6 +116,9 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
       const { error: updateError } = await supabase
         .from('expenses')
         .update({
+          ...(canEditRefs && receiptCode.trim()
+            ? { receipt_code: receiptCode.trim(), doc_number: docNumber.trim() }
+            : {}),
           company_id: companyId,
           project_id: projectIds[0] || null,
           project_ids: projectIds,
@@ -349,6 +359,35 @@ export const ExpenseModal: React.FC<ExpenseModalProps> = ({
                 ))}
               </select>
             </div>
+
+            {/* Admin Reference Numbers */}
+            {canEditRefs && (
+              <>
+                <div className="min-w-0">
+                  <label className="block text-xs font-semibold text-sky-300 mb-1.5">
+                    Receipt / Ref Code (Admin)
+                  </label>
+                  <input
+                    type="text"
+                    value={receiptCode}
+                    onChange={(e) => setReceiptCode(e.target.value)}
+                    className="w-full min-w-0 bg-slate-950/70 border border-sky-500/40 rounded-xl px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-sky-400"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-semibold text-sky-300 mb-1.5">
+                    Sequential Doc # (EXP/...)
+                  </label>
+                  <input
+                    type="text"
+                    value={docNumber}
+                    onChange={(e) => setDocNumber(e.target.value)}
+                    placeholder="EXP/CO1/2026-27/0001"
+                    className="w-full min-w-0 bg-slate-950/70 border border-sky-500/40 rounded-xl px-3 py-2 text-sm text-sky-300 font-mono focus:outline-none focus:border-sky-400"
+                  />
+                </div>
+              </>
+            )}
 
             {/* Merchant / Payee */}
             <div className="min-w-0">

@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { PlusCircle, History, FolderKanban, BarChart3, Shield, BadgeIndianRupee, Landmark, UserCheck } from 'lucide-react';
+import { PlusCircle, History, Shield, BadgeIndianRupee, Landmark, UserCheck } from 'lucide-react';
 
 export type NavTab =
   | 'log'
@@ -28,29 +28,33 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   onTabChange,
   pendingApprovalCount = 0,
 }) => {
-  const { isAdmin, canManageReimbursements } = useAuth();
+  const { isAdmin, hasPermission } = useAuth();
+  const canLog = hasPermission('log_expense');
+  const canHist = hasPermission('view_own_history') || hasPermission('view_all_expenses');
+  const canReimb = hasPermission('reimbursements_manage');
+  const canCa = hasPermission('ca_reports');
+  const canAcct = hasPermission('my_account');
+  const canHrOrAdmin = isAdmin || hasPermission('hr_manage');
 
   const tabs = [
-    { id: 'log' as NavTab, label: 'Log', icon: PlusCircle },
-    { id: 'history' as NavTab, label: 'History', icon: History },
-    ...(canManageReimbursements
+    ...(canLog ? [{ id: 'log' as NavTab, label: 'Log', icon: PlusCircle }] : []),
+    ...(canHist ? [{ id: 'history' as NavTab, label: 'Bills', icon: History }] : []),
+    ...(canReimb
       ? [{ id: 'reimbursements' as NavTab, label: 'Payouts', icon: BadgeIndianRupee }]
       : [{ id: 'reimbursement_history' as NavTab, label: 'Payouts', icon: BadgeIndianRupee }]),
-    ...(canManageReimbursements
-      ? [{ id: 'ca_panel' as NavTab, label: 'CA / Tax', icon: Landmark }]
-      : [{ id: 'account' as NavTab, label: 'Account', icon: UserCheck }]),
-    ...(canManageReimbursements
-      ? [{ id: 'summary' as NavTab, label: 'Summary', icon: BarChart3 }]
-      : [{ id: 'projects' as NavTab, label: 'Projects', icon: FolderKanban }]),
-    ...(isAdmin ? [{ id: 'admin' as NavTab, label: 'Admin', icon: Shield }] : []),
-  ];
+    ...(canCa ? [{ id: 'ca_panel' as NavTab, label: 'CA / Tax', icon: Landmark }] : []),
+    ...(canAcct ? [{ id: 'account' as NavTab, label: 'Account', icon: UserCheck }] : []),
+    ...(canHrOrAdmin ? [{ id: 'admin' as NavTab, label: isAdmin ? 'Admin' : 'HR', icon: Shield }] : []),
+  ].slice(0, 6);
 
   const colClass =
     tabs.length >= 6
       ? 'grid-cols-6'
       : tabs.length === 5
       ? 'grid-cols-5'
-      : 'grid-cols-4';
+      : tabs.length === 4
+      ? 'grid-cols-4'
+      : 'grid-cols-3';
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 w-full max-w-full z-40 bg-slate-900/95 backdrop-blur-xl border-t border-slate-800 md:hidden safe-area-pb overflow-hidden">
