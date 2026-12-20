@@ -22,6 +22,7 @@ import {
   ReimbursementAllocation,
 } from '../../types';
 import {
+  fetchDriveImagesBase64,
   getNextReimbursementCode,
   getReceiptImageUrl,
   supabase,
@@ -82,14 +83,17 @@ function getRemainingDue(exp: Expense): number {
 
 function getAttachmentPreviewUrl(
   att: ReceiptAttachment,
-  failedUrls: Record<string, boolean> = {}
+  failedUrls: Record<string, boolean> = {},
+  driveImageCache: Record<string, string> = {}
 ): string {
+  if (att.drive_file_id && driveImageCache[att.drive_file_id]) {
+    return driveImageCache[att.drive_file_id];
+  }
   const driveThumb = att.drive_file_id
     ? `https://drive.google.com/thumbnail?id=${att.drive_file_id}&sz=w800`
     : '';
   const storageUrl = att.path ? getReceiptImageUrl(att.path) : '';
 
-  // When already archived to Drive, temporary Supabase Storage copy is deleted — prefer Drive thumbnail first
   if (driveThumb && !failedUrls[driveThumb]) return driveThumb;
   if (storageUrl && !failedUrls[storageUrl]) return storageUrl;
   return '';
@@ -211,6 +215,21 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     index: number;
   } | null>(null);
   const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
+  const [driveImageCache, setDriveImageCache] = useState<Record<string, string>>({});
+  const requestedDriveIdsRef = useRef<Set<string>>(new Set());
+
+  const preloadDriveIds = async (ids: string[]) => {
+    const missing = Array.from(new Set(ids.filter((id) => id && !requestedDriveIdsRef.current.has(id))));
+    if (missing.length === 0) return;
+    missing.forEach((id) => requestedDriveIdsRef.current.add(id));
+    for (let i = 0; i < missing.length; i += 25) {
+      const batch = missing.slice(i, i + 25);
+      const fetched = await fetchDriveImagesBase64(batch);
+      if (Object.keys(fetched).length > 0) {
+        setDriveImageCache((prev) => ({ ...prev, ...fetched }));
+      }
+    }
+  };
 
   useEffect(() => {
     supabase
@@ -276,6 +295,23 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     if (personFilter === 'all') return unsettledExpenses;
     return unsettledExpenses.filter((e) => e.user_id === personFilter);
   }, [unsettledExpenses, personFilter]);
+
+  useEffect(() => {
+    const idsToLoad: string[] = [];
+    visibleUnsettledExpenses.slice(0, 30).forEach((exp) => {
+      getExpenseAttachments(exp).forEach((att) => {
+        if (att.drive_file_id) idsToLoad.push(att.drive_file_id);
+      });
+    });
+    if (galleryState) {
+      galleryState.items.forEach((att) => {
+        if (att.drive_file_id) idsToLoad.push(att.drive_file_id);
+      });
+    }
+    if (idsToLoad.length > 0) {
+      preloadDriveIds(idsToLoad);
+    }
+  }, [visibleUnsettledExpenses, galleryState]);
 
   const handleSelectPerson = (targetUserId: string) => {
     setPersonFilter(targetUserId);
@@ -1021,7 +1057,11 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                             </div>
                             <div className="flex flex-wrap gap-2">
                               {attachments.map((att, idx) => {
-                                const thumbUrl = getAttachmentPreviewUrl(att, failedImageUrls);
+                                const thumbUrl = getAttachmentPreviewUrl(
+                                  att,
+                                  failedImageUrls,
+                                  driveImageCache
+                                );
                                 return (
                                   <button
                                     key={`${exp.id}-ss-${idx}`}
@@ -1043,12 +1083,16 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                                       <img
                                         src={thumbUrl}
                                         alt={`${exp.receipt_code} screenshot ${idx + 1}`}
-                                        onError={() =>
+                                        onError={() => {
                                           setFailedImageUrls((prev) => ({
                                             ...prev,
                                             [thumbUrl]: true,
-                                          }))
-                                        }
+                                          }));
+                                          if (att.drive_file_id) {
+                                            requestedDriveIdsRef.current.delete(att.drive_file_id);
+                                            preloadDriveIds([att.drive_file_id]);
+                                          }
+                                        }}
                                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                                       />
                                     ) : (
@@ -1467,15 +1511,21 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
             <div className="flex-1 overflow-auto p-4 bg-black flex items-center justify-center min-h-[280px] relative">
               {(() => {
                 const current = galleryState.items[galleryState.index];
-                const imgUrl = current ? getAttachmentPreviewUrl(current, failedImageUrls) : '';
+                const imgUrl = current
+                  ? getAttachmentPreviewUrl(current, failedImageUrls, driveImageCache)
+                  : '';
                 if (imgUrl) {
                   return (
                     <img
                       src={imgUrl}
                       alt={`Screenshot ${galleryState.index + 1}`}
-                      onError={() =>
-                        setFailedImageUrls((prev) => ({ ...prev, [imgUrl]: true }))
-                      }
+                      onError={() => {
+                        setFailedImageUrls((prev) => ({ ...prev, [imgUrl]: true }));
+                        if (current?.drive_file_id) {
+                          requestedDriveIdsRef.current.delete(current.drive_file_id);
+                          preloadDriveIds([current.drive_file_id]);
+                        }
+                      }}
                       className="max-w-full max-h-[60vh] object-contain rounded-lg"
                     />
                   );
