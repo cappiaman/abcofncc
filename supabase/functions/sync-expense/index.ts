@@ -409,6 +409,9 @@ Deno.serve(async (req: Request) => {
       company_id,
       reimbursement_id,
       file_ids,
+      file_id,
+      image_base64,
+      mime_type,
       green_codes,
       partial_codes,
       clear_codes,
@@ -482,6 +485,54 @@ Deno.serve(async (req: Request) => {
       );
 
       return new Response(JSON.stringify({ success: true, images }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (action === "overwrite_drive_image") {
+      // Strictly service-role-only maintenance action to update a Drive image in place
+      // (preserves file_id, URL, name, folder, and all Supabase metadata).
+      const authHeader = req.headers.get("Authorization") || "";
+      const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+      if (!token || token !== SUPABASE_SERVICE_ROLE_KEY) {
+        return new Response(JSON.stringify({ error: "Forbidden: service role required." }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (!file_id || !image_base64) {
+        return new Response(JSON.stringify({ error: "Missing file_id or image_base64" }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const accessToken = await getGoogleAccessToken(serviceAccount);
+      const binStr = atob(String(image_base64));
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      const contentType = String(mime_type || "image/jpeg");
+
+      const patchRes = await fetch(
+        `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(String(file_id))}?uploadType=media&fields=id,name,size,mimeType`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": contentType,
+          },
+          body: bytes,
+        }
+      );
+      if (!patchRes.ok) {
+        const errText = await patchRes.text();
+        return new Response(
+          JSON.stringify({ error: `Drive PATCH failed (${patchRes.status}): ${errText}` }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+      const updatedMeta = await patchRes.json();
+      return new Response(JSON.stringify({ success: true, file: updatedMeta }), {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
