@@ -15,8 +15,9 @@ import { ExpenseList } from './components/Expenses/ExpenseList';
 import { ProjectManager } from './components/Projects/ProjectManager';
 import { SummaryDashboard } from './components/Summary/SummaryDashboard';
 import { ReimbursementPanel } from './components/Reimbursements/ReimbursementPanel';
+import { ReimbursementHistory } from './components/Reimbursements/ReimbursementHistory';
 import { ExpenseClarificationModal } from './components/Expenses/ExpenseClarificationModal';
-import { AdminPanel } from './components/Admin/AdminPanel';
+import { AdminPanel, AdminSubTab } from './components/Admin/AdminPanel';
 import {
   AppNotification,
   Company,
@@ -28,6 +29,7 @@ import {
   DEFAULT_EXPENSE_CATEGORIES,
 } from './types';
 import { generateReimbursementPdf } from './lib/reimbursementPdf';
+import { completeOutlookOAuth } from './lib/comms';
 import { supabase, isConfigured } from './lib/supabase';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 
@@ -49,6 +51,8 @@ const MainContent: React.FC = () => {
   const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
   const [clarifyingExpense, setClarifyingExpense] = useState<Expense | null>(null);
+  const [adminInitialSubTab, setAdminInitialSubTab] = useState<AdminSubTab | undefined>(undefined);
+  const [oauthFeedback, setOauthFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Load Pending User Approvals count
   const loadPendingApprovals = useCallback(async () => {
@@ -235,6 +239,45 @@ const MainContent: React.FC = () => {
     (e) => user?.id && e.user_id === user.id && e.review_status === 'disapproved'
   );
 
+  // Intercept Microsoft Outlook OAuth redirect callback (`?code=...&state=outlook_oauth_abcofncc`)
+  useEffect(() => {
+    if (!user || !isAdmin) return;
+    const params = new URLSearchParams(window.location.search);
+    const state = params.get('state') || '';
+    if (!state.startsWith('outlook_oauth')) return;
+
+    const code = params.get('code');
+    const oauthErr = params.get('error_description') || params.get('error');
+    window.history.replaceState({}, '', window.location.pathname);
+
+    if (oauthErr) {
+      setOauthFeedback({ type: 'error', text: `Outlook OAuth error: ${oauthErr}` });
+      setAdminInitialSubTab('integrations');
+      setActiveTab('admin');
+      return;
+    }
+
+    if (code) {
+      completeOutlookOAuth(code)
+        .then((res) => {
+          setOauthFeedback({
+            type: 'success',
+            text: `Outlook connected (${res.connected_email})! You can now send CA PDFs directly from Outlook.`,
+          });
+          setAdminInitialSubTab('integrations');
+          setActiveTab('admin');
+        })
+        .catch((err) => {
+          setOauthFeedback({
+            type: 'error',
+            text: `Outlook connection failed: ${err?.message || 'Unknown error'}`,
+          });
+          setAdminInitialSubTab('integrations');
+          setActiveTab('admin');
+        });
+    }
+  }, [user, isAdmin]);
+
   useEffect(() => {
     if (user) {
       loadCompanies();
@@ -368,6 +411,25 @@ const MainContent: React.FC = () => {
       onOpenReimbursementNotification={handleOpenReimbursementNotification}
       onOpenExpenseNotification={handleOpenExpenseNotification}
     >
+      {oauthFeedback && (
+        <div
+          className={`mb-4 p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+            oauthFeedback.type === 'success'
+              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+              : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+          }`}
+        >
+          <span>{oauthFeedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setOauthFeedback(null)}
+            className="underline font-semibold"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {myDisapprovedExpenses.length > 0 && (
         <div className="mb-4 p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="text-rose-200">
@@ -407,6 +469,7 @@ const MainContent: React.FC = () => {
           categories={categories}
           onRefresh={loadExpenses}
           selectedCompanyId={selectedCompanyId}
+          onOpenReimbursementHistory={() => setActiveTab('reimbursement_history')}
         />
       )}
 
@@ -421,6 +484,33 @@ const MainContent: React.FC = () => {
             loadNotifications();
           }}
           selectedCompanyId={selectedCompanyId}
+          onOpenReimbursementHistory={() => setActiveTab('reimbursement_history')}
+          onOpenIntegrationsSetup={() => {
+            if (isAdmin) {
+              setAdminInitialSubTab('integrations');
+              setActiveTab('admin');
+            }
+          }}
+        />
+      )}
+
+      {activeTab === 'reimbursement_history' && (
+        <ReimbursementHistory
+          expenses={expenses}
+          reimbursements={reimbursements}
+          companies={companies}
+          selectedCompanyId={selectedCompanyId}
+          onBackToPayouts={
+            canManageReimbursements ? () => setActiveTab('reimbursements') : undefined
+          }
+          onOpenIntegrationsSetup={
+            isAdmin
+              ? () => {
+                  setAdminInitialSubTab('integrations');
+                  setActiveTab('admin');
+                }
+              : undefined
+          }
         />
       )}
 
@@ -441,6 +531,7 @@ const MainContent: React.FC = () => {
           selectedCompanyId={selectedCompanyId}
           canManageReimbursements={canManageReimbursements}
           onOpenReimbursements={() => setActiveTab('reimbursements')}
+          onOpenReimbursementHistory={() => setActiveTab('reimbursement_history')}
         />
       )}
 
@@ -449,6 +540,7 @@ const MainContent: React.FC = () => {
           companies={companies}
           categories={categories}
           expenses={expenses}
+          initialSubTab={adminInitialSubTab}
           onCompaniesChanged={loadCompanies}
           onCategoriesChanged={loadCategories}
           onExpensesChanged={loadExpenses}

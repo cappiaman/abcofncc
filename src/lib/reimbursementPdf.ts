@@ -146,12 +146,18 @@ export interface GenerateReimbursementPdfOptions {
   slipLocalPreviewUrl?: string;
 }
 
-export async function generateReimbursementPdf({
+export interface BuiltReimbursementPdf {
+  fileName: string;
+  blob: Blob;
+  base64: string;
+}
+
+export async function buildReimbursementPdf({
   reimbursement: initialReimbursement,
   expenses: initialExpenses,
   company,
   slipLocalPreviewUrl,
-}: GenerateReimbursementPdfOptions): Promise<void> {
+}: GenerateReimbursementPdfOptions): Promise<BuiltReimbursementPdf> {
   // 0. Refresh records from Supabase so drive_file_id / drive_file_url are up-to-date
   let reimbursement = initialReimbursement;
   let expenses = initialExpenses;
@@ -683,5 +689,24 @@ export async function generateReimbursementPdf({
   }
 
   const safeName = reimbursement.recipient_name.replace(/[^a-zA-Z0-9_-]+/g, '_');
-  doc.save(`${reimbursement.voucher_code}_${safeName}.pdf`);
+  const fileName = `${reimbursement.voucher_code}_${safeName}.pdf`;
+  const dataUri = doc.output('datauristring');
+  const base64 = dataUri.includes(',') ? dataUri.split(',').pop() || '' : dataUri;
+  const blob = doc.output('blob');
+  return { fileName, blob, base64 };
+}
+
+export async function generateReimbursementPdf(
+  options: GenerateReimbursementPdfOptions
+): Promise<BuiltReimbursementPdf> {
+  const built = await buildReimbursementPdf(options);
+  const url = URL.createObjectURL(built.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = built.fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return built;
 }

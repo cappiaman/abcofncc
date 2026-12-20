@@ -9,6 +9,7 @@ export interface Profile {
   id: string;
   full_name: string;
   email: string;
+  phone?: string;
   role: UserRole;
   status: UserStatus;
   created_at: string;
@@ -269,6 +270,7 @@ export interface Reimbursement {
   recipient_name: string;
   recipient_role_label: string;
   recipient_email?: string;
+  recipient_phone?: string;
   approved_by_user_id: string;
   approved_by_name: string;
   total_amount: number;
@@ -299,4 +301,17 @@ export interface AppNotification {
   related_expense_id?: string | null;
   is_read: boolean;
   created_at: string;
+}
+
+export interface CommsIntegrationStatus {
+  outlook_has_app: boolean;
+  outlook_tenant_id: string;
+  outlook_client_id_masked?: string;
+  outlook_connected: boolean;
+  outlook_email: string;
+  outlook_name: string;
+  whatsapp_configured: boolean;
+  whatsapp_phone_number_id_masked?: string;
+  whatsapp_display_number: string;
+  whatsapp_enabled: boolean;
 }

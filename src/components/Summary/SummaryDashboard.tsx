@@ -18,6 +18,7 @@ import {
   PieChart,
   ArrowUpRight,
   Wallet,
+  History,
 } from 'lucide-react';
 
 interface SummaryDashboardProps {
@@ -26,6 +27,7 @@ interface SummaryDashboardProps {
   selectedCompanyId?: string;
   canManageReimbursements?: boolean;
   onOpenReimbursements?: () => void;
+  onOpenReimbursementHistory?: () => void;
 }
 
 export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
@@ -34,6 +36,7 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
   selectedCompanyId,
   canManageReimbursements = false,
   onOpenReimbursements,
+  onOpenReimbursementHistory,
 }) => {
   // Period filter: 'this-month' | 'last-month' | 'all' | 'custom'
   const [period, setPeriod] = useState<'this-month' | 'last-month' | 'all' | 'custom'>('this-month');
@@ -306,14 +309,27 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
           )}
         </div>
 
-        {/* Export to CSV Action */}
-        <button
-          onClick={handleExportCSV}
-          className="py-2 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-2 transition-colors border border-slate-700/60"
-        >
-          <Download className="w-3.5 h-3.5 text-sky-400" />
-          Export CSV
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenReimbursementHistory && (
+            <button
+              type="button"
+              onClick={onOpenReimbursementHistory}
+              className="py-2 px-3.5 rounded-xl bg-black hover:bg-slate-800 border border-sky-500/40 text-sky-300 text-xs font-semibold flex items-center gap-2 transition-colors"
+            >
+              <History className="w-3.5 h-3.5" />
+              Reimbursement History →
+            </button>
+          )}
+
+          {/* Export to CSV Action */}
+          <button
+            onClick={handleExportCSV}
+            className="py-2 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-2 transition-colors border border-slate-700/60"
+          >
+            <Download className="w-3.5 h-3.5 text-sky-400" />
+            Export CSV
+          </button>
+        </div>
       </div>
 
       {/* Primary KPI Metrics */}

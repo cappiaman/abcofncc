@@ -1,0 +1,156 @@
+// ==============================================================================
+// OUTLOOK OAUTH & WHATSAPP CLOUD API CLIENT HELPERS
+// Calls Supabase Edge Function `integration-comms` (never exposes secrets to browser)
+// ==============================================================================
+
+import { CommsIntegrationStatus } from '../types';
+import { supabase } from './supabase';
+
+export async function invokeComms<T = any>(payload: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('integration-comms', {
+    body: payload,
+  });
+
+  if (error) {
+    // Try extracting detailed error from FunctionsHttpError context if present
+    let detail = error.message || 'Edge Function invocation failed';
+    try {
+      const ctx = (error as any).context;
+      if (ctx && typeof ctx.json === 'function') {
+        const errJson = await ctx.json();
+        if (errJson?.error) detail = errJson.error;
+      }
+    } catch {
+      // ignore parse failures
+    }
+    throw new Error(detail);
+  }
+
+  if (data && (data as any).error) {
+    throw new Error(String((data as any).error));
+  }
+
+  return data as T;
+}
+
+export async function fetchCommsStatus(): Promise<CommsIntegrationStatus | null> {
+  try {
+    const res = await invokeComms<{ status: CommsIntegrationStatus }>({ action: 'status' });
+    return res.status;
+  } catch (err) {
+    console.warn('fetchCommsStatus error:', err);
+    return null;
+  }
+}
+
+export async function saveCommsConfig(config: {
+  outlook_client_id?: string;
+  outlook_client_secret?: string;
+  outlook_tenant_id?: string;
+  whatsapp_phone_number_id?: string;
+  whatsapp_business_account_id?: string;
+  whatsapp_access_token?: string;
+  whatsapp_display_number?: string;
+  whatsapp_enabled?: boolean;
+}): Promise<CommsIntegrationStatus> {
+  const res = await invokeComms<{ ok: boolean; status: CommsIntegrationStatus }>({
+    action: 'save_config',
+    ...config,
+  });
+  return res.status;
+}
+
+export function getOutlookRedirectUri(): string {
+  return `${window.location.origin}/`;
+}
+
+export async function startOutlookOAuth(): Promise<string> {
+  const res = await invokeComms<{ url: string }>({
+    action: 'outlook_auth_url',
+    redirectUri: getOutlookRedirectUri(),
+  });
+  return res.url;
+}
+
+export async function completeOutlookOAuth(code: string): Promise<{
+  connected_email: string;
+  status: CommsIntegrationStatus;
+}> {
+  return await invokeComms({
+    action: 'outlook_exchange_code',
+    code,
+    redirectUri: getOutlookRedirectUri(),
+  });
+}
+
+export async function disconnectOutlook(): Promise<CommsIntegrationStatus> {
+  const res = await invokeComms<{ ok: boolean; status: CommsIntegrationStatus }>({
+    action: 'outlook_disconnect',
+  });
+  return res.status;
+}
+
+export async function sendOutlookWithPdf(params: {
+  to: string;
+  cc?: string;
+  subject: string;
+  bodyText: string;
+  attachmentName?: string;
+  attachmentBase64?: string;
+}): Promise<{ ok: boolean; sent_from: string }> {
+  return await invokeComms({
+    action: 'send_outlook_email',
+    ...params,
+    attachmentContentType: 'application/pdf',
+  });
+}
+
+export async function sendWhatsAppWithPdf(params: {
+  toPhone: string;
+  filename?: string;
+  pdfBase64?: string;
+  caption?: string;
+  messageText?: string;
+}): Promise<{ ok: boolean; message_id: string; to: string }> {
+  return await invokeComms({
+    action: 'send_whatsapp_document',
+    ...params,
+  });
+}
+
+export async function testWhatsAppMessage(toPhone: string): Promise<{ ok: boolean; message_id: string }> {
+  return await invokeComms({
+    action: 'test_whatsapp',
+    toPhone,
+  });
+}
+
+/**
+ * Trigger native OS Share Sheet with the real PDF attached (mobile browsers & macOS Safari/Chrome)
+ */
+export async function sharePdfNatively(params: {
+  blob: Blob;
+  fileName: string;
+  title: string;
+  text: string;
+}): Promise<boolean> {
+  try {
+    const nav = navigator as any;
+    if (typeof nav.share !== 'function' || typeof nav.canShare !== 'function') {
+      return false;
+    }
+    const file = new File([params.blob], params.fileName, { type: 'application/pdf' });
+    if (!nav.canShare({ files: [file] })) {
+      return false;
+    }
+    await nav.share({
+      files: [file],
+      title: params.title,
+      text: params.text,
+    });
+    return true;
+  } catch (err) {
+    console.warn('Native PDF share cancelled/unsupported:', err);
+    return false;
+  }
+}

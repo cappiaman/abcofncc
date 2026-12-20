@@ -41,12 +41,18 @@ import {
   Tags,
   X,
   Search,
+  Mail,
+  Phone,
 } from 'lucide-react';
+import { IntegrationsPanel } from './IntegrationsPanel';
+
+export type AdminSubTab = 'users' | 'categories' | 'companies' | 'integrations' | 'csv';
 
 interface AdminPanelProps {
   companies: Company[];
   categories?: ExpenseCategoryConfig[];
   expenses?: Expense[];
+  initialSubTab?: AdminSubTab;
   onCompaniesChanged: () => void;
   onCategoriesChanged?: () => void;
   onExpensesChanged: () => void;
@@ -56,18 +62,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   companies,
   categories = DEFAULT_EXPENSE_CATEGORIES,
   expenses = [],
+  initialSubTab,
   onCompaniesChanged,
   onCategoriesChanged,
   onExpensesChanged,
 }) => {
   const { user } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<'users' | 'categories' | 'companies' | 'csv'>('users');
+  const [activeTab, setActiveTab] = useState<AdminSubTab>(initialSubTab || 'users');
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setActiveTab(initialSubTab);
+    }
+  }, [initialSubTab]);
 
   // Users State
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [isLoadingUsers, setIsLoadingUsers] = useState(false);
   const [userActionMsg, setUserActionMsg] = useState<string | null>(null);
+  const [phoneDrafts, setPhoneDrafts] = useState<Record<string, string>>({});
+  const [savingPhoneId, setSavingPhoneId] = useState<string | null>(null);
 
   // Category & Sub-Category Editor State
   const effectiveCategories =
@@ -117,7 +132,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      setProfiles((data as Profile[]) || []);
+      const rows = (data as Profile[]) || [];
+      setProfiles(rows);
+      const drafts: Record<string, string> = {};
+      rows.forEach((p) => {
+        drafts[p.id] = p.phone || '';
+      });
+      setPhoneDrafts(drafts);
     } catch (err: any) {
       console.error('Failed to load profiles:', err);
     } finally {
@@ -151,6 +172,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       await loadProfiles();
     } catch (err: any) {
       setUserActionMsg(`Error: ${err.message}`);
+    }
+  };
+
+  const handleSaveUserPhone = async (targetUserId: string) => {
+    setSavingPhoneId(targetUserId);
+    setUserActionMsg(null);
+    try {
+      const nextPhone = (phoneDrafts[targetUserId] || '').trim();
+      const { error } = await supabase
+        .from('profiles')
+        .update({ phone: nextPhone })
+        .eq('id', targetUserId);
+      if (error) throw error;
+      setUserActionMsg('Saved WhatsApp / phone number for team member.');
+      await loadProfiles();
+    } catch (err: any) {
+      setUserActionMsg(`Error saving phone: ${err.message}`);
+    } finally {
+      setSavingPhoneId(null);
     }
   };
 
@@ -568,8 +608,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   return (
     <div className="w-full min-w-0 space-y-6 pb-6">
-      {/* Sub Navigation (2x2 on mobile, 4-col on desktop) */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5 shadow-lg">
+      {/* Sub Navigation (2-col on mobile, 5-col on desktop) */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-1.5 grid grid-cols-2 sm:grid-cols-5 gap-1.5 shadow-lg">
         <button
           onClick={() => setActiveTab('users')}
           className={`min-w-0 py-2 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
@@ -602,6 +642,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         >
           <Building2 className="w-4 h-4 shrink-0" />
           <span className="truncate">Companies</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('integrations')}
+          className={`min-w-0 py-2 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 sm:gap-2 ${
+            activeTab === 'integrations'
+              ? 'bg-sky-600 text-white shadow-md'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Mail className="w-4 h-4 shrink-0" />
+          <span className="truncate">Outlook &amp; WA</span>
         </button>
         <button
           onClick={() => setActiveTab('csv')}
@@ -723,6 +774,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         {isCurrentUser && <span className="text-sky-400 font-normal">(You)</span>}
                       </div>
                       <div className="text-[11px] font-mono text-slate-400 truncate">{p.email}</div>
+                      <div className="flex items-center gap-1.5 mt-1.5">
+                        <Phone className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <input
+                          type="text"
+                          value={phoneDrafts[p.id] ?? p.phone ?? ''}
+                          onChange={(e) =>
+                            setPhoneDrafts({ ...phoneDrafts, [p.id]: e.target.value })
+                          }
+                          placeholder="WhatsApp +91..."
+                          className="w-36 bg-black border border-slate-800 rounded-lg px-2 py-1 text-[11px] font-mono text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveUserPhone(p.id)}
+                          disabled={savingPhoneId === p.id}
+                          className="px-2 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold"
+                        >
+                          {savingPhoneId === p.id ? '...' : 'Save'}
+                        </button>
+                      </div>
                     </div>
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase shrink-0 ${
@@ -839,7 +910,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           <span className="text-[10px] text-sky-400 font-normal">(You)</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 font-mono text-slate-400">{p.email}</td>
+                      <td className="py-3 px-3 font-mono text-slate-400">
+                        <div>{p.email}</div>
+                        <div className="flex items-center gap-1.5 mt-1">
+                          <Phone className="w-3 h-3 text-emerald-400 shrink-0" />
+                          <input
+                            type="text"
+                            value={phoneDrafts[p.id] ?? p.phone ?? ''}
+                            onChange={(e) =>
+                              setPhoneDrafts({ ...phoneDrafts, [p.id]: e.target.value })
+                            }
+                            placeholder="WhatsApp +91..."
+                            className="w-32 bg-black border border-slate-800 rounded-lg px-2 py-0.5 text-[11px] font-mono text-white focus:border-emerald-500 outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveUserPhone(p.id)}
+                            disabled={savingPhoneId === p.id}
+                            className="px-2 py-0.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold"
+                          >
+                            {savingPhoneId === p.id ? '...' : 'Save'}
+                          </button>
+                        </div>
+                      </td>
                       <td className="py-3 px-3">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
@@ -1672,7 +1765,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       )}
 
       {/* =========================================================================
-          TAB 4: HISTORICAL CSV BULK IMPORT
+          TAB 4: OUTLOOK & WHATSAPP INTEGRATIONS
+         ========================================================================= */}
+      {activeTab === 'integrations' && <IntegrationsPanel />}
+
+      {/* =========================================================================
+          TAB 5: HISTORICAL CSV BULK IMPORT
          ========================================================================= */}
       {activeTab === 'csv' && (
         <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-6 overflow-hidden">

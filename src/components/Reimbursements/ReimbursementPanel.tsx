@@ -34,6 +34,7 @@ import {
   getExpenseAttachments,
 } from '../../lib/reimbursementPdf';
 import { ExpenseClarificationModal } from '../Expenses/ExpenseClarificationModal';
+import { SendVoucherModal } from './SendVoucherModal';
 import {
   BadgeIndianRupee,
   Building2,
@@ -69,6 +70,8 @@ interface ReimbursementPanelProps {
   reimbursements: Reimbursement[];
   onRefresh: () => void;
   selectedCompanyId?: string;
+  onOpenReimbursementHistory?: () => void;
+  onOpenIntegrationsSetup?: () => void;
 }
 
 const RECIPIENT_CATEGORIES: RecipientCategoryLabel[] = [
@@ -139,6 +142,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   reimbursements,
   onRefresh,
   selectedCompanyId,
+  onOpenReimbursementHistory,
+  onOpenIntegrationsSetup,
 }) => {
   const { user, profile } = useAuth();
   const effectiveCompanies = companies && companies.length > 0 ? companies : DEFAULT_COMPANIES;
@@ -190,6 +195,12 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   } | null>(null);
   const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
   const [clarifyingExpense, setClarifyingExpense] = useState<Expense | null>(null);
+  const [sendModalState, setSendModalState] = useState<{
+    reimbursement: Reimbursement;
+    linkedExpenses: Expense[];
+    channel: 'outlook' | 'whatsapp';
+    target: 'ca' | 'worker';
+  } | null>(null);
 
   useEffect(() => {
     supabase
@@ -581,6 +592,9 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         };
       });
 
+      const resolvedPhone =
+        profiles.find((p) => p.id === resolvedRecipientUserId)?.phone || '';
+
       const { data: createdRmb, error: rmbErr } = await supabase
         .from('reimbursements')
         .insert({
@@ -590,6 +604,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           recipient_name: finalRecipientName,
           recipient_role_label: recipientType,
           recipient_email: recipientEmail.trim(),
+          recipient_phone: resolvedPhone,
           approved_by_user_id: user.id,
           approved_by_name: profile?.full_name || user.email || 'Admin',
           total_amount: Number(allocatedTotal.toFixed(2)),
@@ -824,6 +839,17 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
             <History className="w-3.5 h-3.5 text-emerald-400" />
             <span>3. Already Paid ({filteredReimbursements.length})</span>
           </button>
+
+          {onOpenReimbursementHistory && (
+            <button
+              type="button"
+              onClick={onOpenReimbursementHistory}
+              className="px-3 py-2 rounded-xl text-xs font-semibold bg-black border border-sky-500/40 hover:border-sky-400 text-sky-300 transition-all flex items-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Full History</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -884,43 +910,53 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                 <span>Download Letterhead CA PDF</span>
               </button>
 
-              <a
-                href={`mailto:${encodeURIComponent(compObj?.ca_email || '')}?subject=${encodeURIComponent(
-                  `CA Reimbursement Voucher ${lastSettled.reimbursement.voucher_code} (${formatINR(
-                    lastSettled.reimbursement.total_amount
-                  )})`
-                )}&body=${encodeURIComponent(shareBody)}`}
+              <button
+                type="button"
+                onClick={() =>
+                  setSendModalState({
+                    reimbursement: lastSettled.reimbursement,
+                    linkedExpenses: lastSettled.expenses,
+                    channel: 'outlook',
+                    target: 'ca',
+                  })
+                }
                 className="px-3.5 py-2 rounded-xl bg-black border border-sky-500/40 hover:border-sky-400 text-sky-300 text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <Mail className="w-3.5 h-3.5" />
                 <span>Send to CA{compObj?.ca_name ? ` (${compObj.ca_name})` : ''}</span>
-              </a>
+              </button>
 
-              <a
-                href={`mailto:${encodeURIComponent(
-                  lastSettled.reimbursement.recipient_email || ''
-                )}?subject=${encodeURIComponent(
-                  `Reimbursement Paid: ${lastSettled.reimbursement.voucher_code} (${formatINR(
-                    lastSettled.reimbursement.total_amount
-                  )})`
-                )}&body=${encodeURIComponent(shareBody)}`}
+              <button
+                type="button"
+                onClick={() =>
+                  setSendModalState({
+                    reimbursement: lastSettled.reimbursement,
+                    linkedExpenses: lastSettled.expenses,
+                    channel: 'outlook',
+                    target: 'worker',
+                  })
+                }
                 className="px-3.5 py-2 rounded-xl bg-black border border-emerald-500/40 hover:border-emerald-400 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Email Worker ({lastSettled.reimbursement.recipient_name})</span>
-              </a>
+              </button>
 
-              <a
-                href={`https://wa.me/${(compObj?.ca_phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(
-                  shareBody
-                )}`}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={() =>
+                  setSendModalState({
+                    reimbursement: lastSettled.reimbursement,
+                    linkedExpenses: lastSettled.expenses,
+                    channel: 'whatsapp',
+                    target: 'worker',
+                  })
+                }
                 className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5"
               >
                 <MessageSquare className="w-3.5 h-3.5" />
-                <span>WhatsApp Worker / CA</span>
-              </a>
+                <span>WhatsApp PDF</span>
+              </button>
             </div>
           </div>
         );
@@ -1747,37 +1783,53 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                           <span>CA Letterhead PDF</span>
                         </button>
 
-                        <a
-                          href={`mailto:${encodeURIComponent(comp?.ca_email || '')}?subject=${encodeURIComponent(
-                            `CA Voucher ${rmb.voucher_code} (${formatINR(rmb.total_amount)})`
-                          )}&body=${encodeURIComponent(shareBody)}`}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSendModalState({
+                              reimbursement: rmb,
+                              linkedExpenses,
+                              channel: 'outlook',
+                              target: 'ca',
+                            })
+                          }
                           className="px-3 py-2 rounded-xl bg-black border border-sky-500/40 hover:border-sky-400 text-xs font-semibold text-sky-300 inline-flex items-center gap-1.5"
                         >
                           <Mail className="w-3.5 h-3.5" />
                           <span>Send to CA</span>
-                        </a>
+                        </button>
 
-                        <a
-                          href={`mailto:${encodeURIComponent(rmb.recipient_email || '')}?subject=${encodeURIComponent(
-                            `Reimbursement Paid: ${rmb.voucher_code} (${formatINR(rmb.total_amount)})`
-                          )}&body=${encodeURIComponent(shareBody)}`}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSendModalState({
+                              reimbursement: rmb,
+                              linkedExpenses,
+                              channel: 'outlook',
+                              target: 'worker',
+                            })
+                          }
                           className="px-3 py-2 rounded-xl bg-black border border-emerald-500/40 hover:border-emerald-400 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5"
                         >
                           <Send className="w-3.5 h-3.5" />
                           <span>Send to Worker</span>
-                        </a>
+                        </button>
 
-                        <a
-                          href={`https://wa.me/${(comp?.ca_phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(
-                            shareBody
-                          )}`}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSendModalState({
+                              reimbursement: rmb,
+                              linkedExpenses,
+                              channel: 'whatsapp',
+                              target: 'worker',
+                            })
+                          }
                           className="px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5"
                         >
                           <MessageSquare className="w-3.5 h-3.5" />
-                          <span>WhatsApp</span>
-                        </a>
+                          <span>WhatsApp PDF</span>
+                        </button>
                       </div>
                     </div>
 
@@ -1974,6 +2026,29 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         onClose={() => setClarifyingExpense(null)}
         onUpdated={onRefresh}
       />
+
+      {/* Outlook Email & WhatsApp PDF Attachment Sender */}
+      {sendModalState && (
+        <SendVoucherModal
+          isOpen={Boolean(sendModalState)}
+          reimbursement={sendModalState.reimbursement}
+          linkedExpenses={sendModalState.linkedExpenses}
+          company={
+            effectiveCompanies.find((c) => c.id === sendModalState.reimbursement.company_id) ||
+            effectiveCompanies[0]
+          }
+          defaultChannel={sendModalState.channel}
+          defaultTarget={sendModalState.target}
+          workerPhoneFallback={
+            sendModalState.reimbursement.recipient_user_id
+              ? profiles.find((p) => p.id === sendModalState.reimbursement.recipient_user_id)
+                  ?.phone || ''
+              : ''
+          }
+          onClose={() => setSendModalState(null)}
+          onOpenIntegrationsSetup={onOpenIntegrationsSetup}
+        />
+      )}
     </div>
   );
 };

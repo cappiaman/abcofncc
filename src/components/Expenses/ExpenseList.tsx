@@ -45,6 +45,7 @@ import {
   Coins,
   MessageSquareWarning,
   BadgeIndianRupee,
+  History,
 } from 'lucide-react';
 
 interface ExpenseListProps {
@@ -54,6 +55,7 @@ interface ExpenseListProps {
   categories?: ExpenseCategoryConfig[];
   onRefresh: () => void;
   selectedCompanyId?: string;
+  onOpenReimbursementHistory?: () => void;
 }
 
 export const ExpenseList: React.FC<ExpenseListProps> = ({
@@ -63,6 +65,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   categories = DEFAULT_EXPENSE_CATEGORIES,
   onRefresh,
   selectedCompanyId,
+  onOpenReimbursementHistory,
 }) => {
   const { user, isAdmin, canManageReimbursements } = useAuth();
   const effectiveCompanies = companies && companies.length > 0 ? companies : DEFAULT_COMPANIES;
@@ -280,6 +283,17 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
           <MessageSquareWarning className="w-3.5 h-3.5 text-rose-400" />
           Needs Proof / Queried
         </button>
+
+        {onOpenReimbursementHistory && (
+          <button
+            type="button"
+            onClick={onOpenReimbursementHistory}
+            className="ml-auto px-3 py-2 rounded-xl bg-black border border-sky-500/40 hover:border-sky-400 text-sky-300 font-semibold inline-flex items-center gap-1.5 transition-all"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Reimbursement History →</span>
+          </button>
+        )}
       </div>
 
       {/* Search and Filters Header */}
