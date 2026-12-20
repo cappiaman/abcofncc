@@ -21,6 +21,7 @@ interface AppLayoutProps {
   onMarkNotificationRead?: (id: string) => void;
   onMarkAllNotificationsRead?: () => void;
   onOpenReimbursementNotification?: (reimbursementId?: string | null) => void;
+  onOpenExpenseNotification?: (expenseId?: string | null) => void;
   children: React.ReactNode;
 }
 
@@ -35,6 +36,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
   onOpenReimbursementNotification,
+  onOpenExpenseNotification,
   children,
 }) => {
   const { isAdmin } = useAuth();
@@ -52,6 +54,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         onMarkNotificationRead={onMarkNotificationRead}
         onMarkAllNotificationsRead={onMarkAllNotificationsRead}
         onOpenReimbursementNotification={onOpenReimbursementNotification}
+        onOpenExpenseNotification={onOpenExpenseNotification}
       />
 
       {/* Android / PWA 1-Tap App Install Banner */}

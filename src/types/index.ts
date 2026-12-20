@@ -22,6 +22,9 @@ export interface Company {
   google_sheet_id: string;
   sheet_tab_name: string;
   google_drive_folder_id: string;
+  ca_email?: string;
+  ca_name?: string;
+  ca_phone?: string;
   is_active: boolean;
   created_at?: string;
   updated_at?: string;
@@ -147,6 +150,8 @@ export interface ReceiptAttachment {
   name?: string;
 }
 
+export type ExpenseReviewStatus = 'pending' | 'disapproved' | 'resubmitted' | 'approved';
+
 export interface Expense {
   id: string;
   receipt_code: string;
@@ -172,6 +177,11 @@ export interface Expense {
   reimbursement_id?: string | null;
   reimbursement_status?: 'unpaid' | 'partial' | 'reimbursed';
   reimbursed_amount?: number;
+  review_status?: ExpenseReviewStatus;
+  review_note?: string;
+  worker_reply?: string;
+  reviewed_by?: string;
+  reviewed_at?: string | null;
   sync_status: SyncStatus;
   sync_error?: string | null;
   created_at: string;
@@ -286,6 +296,7 @@ export interface AppNotification {
   message: string;
   type: string;
   related_reimbursement_id?: string | null;
+  related_expense_id?: string | null;
   is_read: boolean;
   created_at: string;
 }

@@ -15,6 +15,7 @@ import { ExpenseList } from './components/Expenses/ExpenseList';
 import { ProjectManager } from './components/Projects/ProjectManager';
 import { SummaryDashboard } from './components/Summary/SummaryDashboard';
 import { ReimbursementPanel } from './components/Reimbursements/ReimbursementPanel';
+import { ExpenseClarificationModal } from './components/Expenses/ExpenseClarificationModal';
 import { AdminPanel } from './components/Admin/AdminPanel';
 import {
   AppNotification,
@@ -47,6 +48,7 @@ const MainContent: React.FC = () => {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
+  const [clarifyingExpense, setClarifyingExpense] = useState<Expense | null>(null);
 
   // Load Pending User Approvals count
   const loadPendingApprovals = useCallback(async () => {
@@ -219,6 +221,20 @@ const MainContent: React.FC = () => {
     }
   };
 
+  const handleOpenExpenseNotification = (expenseId?: string | null) => {
+    if (!expenseId) return;
+    const match = expenses.find((e) => e.id === expenseId);
+    if (match) {
+      setClarifyingExpense(match);
+    } else {
+      setActiveTab('history');
+    }
+  };
+
+  const myDisapprovedExpenses = expenses.filter(
+    (e) => user?.id && e.user_id === user.id && e.review_status === 'disapproved'
+  );
+
   useEffect(() => {
     if (user) {
       loadCompanies();
@@ -350,7 +366,24 @@ const MainContent: React.FC = () => {
       onMarkNotificationRead={handleMarkNotificationRead}
       onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
       onOpenReimbursementNotification={handleOpenReimbursementNotification}
+      onOpenExpenseNotification={handleOpenExpenseNotification}
     >
+      {myDisapprovedExpenses.length > 0 && (
+        <div className="mb-4 p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="text-rose-200">
+            <strong>Action Required:</strong> {myDisapprovedExpenses.length} expense
+            {myDisapprovedExpenses.length > 1 ? 's' : ''} queried by Admin (
+            <span className="font-mono">{myDisapprovedExpenses[0].receipt_code}</span>). Reply &amp; upload missing proof.
+          </div>
+          <button
+            type="button"
+            onClick={() => setClarifyingExpense(myDisapprovedExpenses[0])}
+            className="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-black font-bold shrink-0"
+          >
+            Reply &amp; Upload Proof →
+          </button>
+        </div>
+      )}
       {activeTab === 'log' && (
         <ExpenseLogger
           companies={companies}
@@ -421,6 +454,15 @@ const MainContent: React.FC = () => {
           onExpensesChanged={loadExpenses}
         />
       )}
+
+      <ExpenseClarificationModal
+        expense={clarifyingExpense}
+        onClose={() => setClarifyingExpense(null)}
+        onUpdated={() => {
+          loadExpenses();
+          loadNotifications();
+        }}
+      />
     </AppLayout>
   );
 };

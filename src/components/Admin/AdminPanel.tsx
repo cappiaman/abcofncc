@@ -371,6 +371,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         google_sheet_id: (editingCompany.google_sheet_id || '').trim(),
         sheet_tab_name: (editingCompany.sheet_tab_name || 'Expenses').trim(),
         google_drive_folder_id: (editingCompany.google_drive_folder_id || '').trim(),
+        ca_name: (editingCompany.ca_name || '').trim(),
+        ca_email: (editingCompany.ca_email || '').trim(),
+        ca_phone: (editingCompany.ca_phone || '').trim(),
         is_active: editingCompany.is_active ?? true,
       };
 
@@ -1494,6 +1497,51 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   />
                 </div>
 
+                <div className="min-w-0">
+                  <label className="block text-slate-300 font-medium mb-1">
+                    CA / Accountant Name
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Sharma & Associates"
+                    value={editingCompany.ca_name || ''}
+                    onChange={(e) =>
+                      setEditingCompany({ ...editingCompany, ca_name: e.target.value })
+                    }
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <label className="block text-slate-300 font-medium mb-1">
+                    CA Email (for Auto-Send Slips)
+                  </label>
+                  <input
+                    type="email"
+                    placeholder="ca@firm.com"
+                    value={editingCompany.ca_email || ''}
+                    onChange={(e) =>
+                      setEditingCompany({ ...editingCompany, ca_email: e.target.value })
+                    }
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
+                <div className="min-w-0">
+                  <label className="block text-slate-300 font-medium mb-1">
+                    CA WhatsApp / Phone
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="+91 98XXXXXXXX"
+                    value={editingCompany.ca_phone || ''}
+                    onChange={(e) =>
+                      setEditingCompany({ ...editingCompany, ca_phone: e.target.value })
+                    }
+                    className="w-full min-w-0 bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+
                 <div className="flex items-center gap-2 pt-2 sm:pt-5">
                   <input
                     type="checkbox"
@@ -1532,6 +1580,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
             </form>
           )}
+
+          {/* Official Blank Letterheads Download Box */}
+          <div className="fyn-blue-panel rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h4 className="text-sm font-bold text-white">
+                Official Company Letterheads (Blank Header &amp; Footer)
+              </h4>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Used automatically on CA Reimbursement PDFs; download clean blank templates anytime.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <a
+                href="/branding/ABC_India_NCC_Blank_Letterhead.pdf"
+                download="ABC_India_NCC_Blank_Letterhead.pdf"
+                className="fyn-btn-primary px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                ABC India NCC Letterhead PDF
+              </a>
+              <a
+                href="/branding/ulpala-letterhead.png"
+                download="Ulpala_Solutions_Letterhead.png"
+                className="px-3 py-2 rounded-xl bg-black border border-slate-700 hover:border-sky-400 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-400" />
+                Ulpala Letterhead
+              </a>
+            </div>
+          </div>
 
           {/* Companies List Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

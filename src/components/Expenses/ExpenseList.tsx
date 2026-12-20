@@ -25,6 +25,7 @@ import {
 } from '../../lib/utils';
 import { ExpenseModal } from './ExpenseModal';
 import { ReceiptPreviewModal } from './ReceiptPreviewModal';
+import { ExpenseClarificationModal } from './ExpenseClarificationModal';
 import {
   Search,
   Filter,
@@ -42,6 +43,8 @@ import {
   X,
   CreditCard,
   Coins,
+  MessageSquareWarning,
+  BadgeIndianRupee,
 } from 'lucide-react';
 
 interface ExpenseListProps {
@@ -61,7 +64,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   onRefresh,
   selectedCompanyId,
 }) => {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, canManageReimbursements } = useAuth();
   const effectiveCompanies = companies && companies.length > 0 ? companies : DEFAULT_COMPANIES;
   const filterCategoryOptions = Array.from(
     new Set([
@@ -73,6 +76,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   );
 
   // Filters
+  const [filterSettlementView, setFilterSettlementView] = useState<'all' | 'to_pay' | 'paid' | 'queried'>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [filterCompany, setFilterCompany] = useState<string>(selectedCompanyId || '');
   const [filterProject, setFilterProject] = useState<string>('');
@@ -86,6 +90,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   // Modals
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [previewExpense, setPreviewExpense] = useState<Expense | null>(null);
+  const [clarifyingExpense, setClarifyingExpense] = useState<Expense | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
 
@@ -175,6 +180,19 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
     // Sync Status
     if (filterSyncStatus && exp.sync_status !== filterSyncStatus) return false;
 
+    // 2-Type Company Payment View + Queried
+    const isPersonal = exp.paid_from === 'Personal Account' || exp.paid_from === 'Personal Cash';
+    const isReimbursed = exp.reimbursement_status === 'reimbursed';
+    if (filterSettlementView === 'to_pay' && (!isPersonal || isReimbursed)) return false;
+    if (filterSettlementView === 'paid' && isPersonal && !isReimbursed) return false;
+    if (
+      filterSettlementView === 'queried' &&
+      exp.review_status !== 'disapproved' &&
+      exp.review_status !== 'resubmitted'
+    ) {
+      return false;
+    }
+
     // Date Range
     if (startDate && exp.expense_date < startDate) return false;
     if (endDate && exp.expense_date > endDate) return false;
@@ -186,6 +204,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   const totalAmount = filteredExpenses.reduce((sum, item) => sum + Number(item.amount), 0);
 
   const clearFilters = () => {
+    setFilterSettlementView('all');
     setSearchTerm('');
     setFilterCompany('');
     setFilterProject('');
@@ -198,6 +217,7 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
   };
 
   const hasActiveFilters = Boolean(
+    filterSettlementView !== 'all' ||
     searchTerm ||
     filterCompany ||
     filterProject ||
@@ -211,6 +231,57 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
 
   return (
     <div className="w-full min-w-0 space-y-4 pb-6">
+      {/* 2-Type Ledger Switcher: To Be Paid by Company vs Already Paid by Company */}
+      <div className="fyn-glass-card rounded-2xl p-2 flex flex-wrap gap-1.5 text-xs">
+        <button
+          type="button"
+          onClick={() => setFilterSettlementView('all')}
+          className={`px-3 py-2 rounded-xl font-semibold transition-all ${
+            filterSettlementView === 'all'
+              ? 'fyn-pill-active text-white'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          All Expenses ({expenses.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilterSettlementView('to_pay')}
+          className={`px-3 py-2 rounded-xl font-semibold transition-all inline-flex items-center gap-1.5 ${
+            filterSettlementView === 'to_pay'
+              ? 'fyn-pill-active text-amber-300'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <BadgeIndianRupee className="w-3.5 h-3.5 text-amber-400" />
+          To Be Paid by Company
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilterSettlementView('paid')}
+          className={`px-3 py-2 rounded-xl font-semibold transition-all inline-flex items-center gap-1.5 ${
+            filterSettlementView === 'paid'
+              ? 'fyn-pill-active text-emerald-300'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+          Already Paid by Company
+        </button>
+        <button
+          type="button"
+          onClick={() => setFilterSettlementView('queried')}
+          className={`px-3 py-2 rounded-xl font-semibold transition-all inline-flex items-center gap-1.5 ${
+            filterSettlementView === 'queried'
+              ? 'fyn-pill-active text-rose-300'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <MessageSquareWarning className="w-3.5 h-3.5 text-rose-400" />
+          Needs Proof / Queried
+        </button>
+      </div>
+
       {/* Search and Filters Header */}
       <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5 sm:p-5 shadow-lg space-y-4 overflow-hidden">
         {/* Search Bar */}
@@ -480,6 +551,21 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                         Partial {formatINR(exp.reimbursed_amount || 0)}
                       </span>
                     )}
+                    {exp.review_status === 'disapproved' && (
+                      <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-300 border border-rose-500/40 font-semibold">
+                        Disapproved • Proof Needed
+                      </span>
+                    )}
+                    {exp.review_status === 'resubmitted' && (
+                      <span className="px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/40 font-semibold">
+                        Proof Replied • Review
+                      </span>
+                    )}
+                    {exp.review_status === 'approved' && (
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                        Cleared
+                      </span>
+                    )}
                     {linkedProjects.map((proj) => (
                       <span
                         key={proj.id}
@@ -528,6 +614,27 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                         >
                           <Eye className="w-4 h-4" />
                           {attachmentCount > 1 && <span>{attachmentCount}</span>}
+                        </button>
+                      )}
+
+                      {(canManageReimbursements ||
+                        (isOwner &&
+                          (exp.review_status === 'disapproved' || exp.review_status === 'resubmitted'))) && (
+                        <button
+                          onClick={() => setClarifyingExpense(exp)}
+                          className={`p-1.5 rounded-lg transition-colors inline-flex items-center gap-1 text-[11px] font-semibold ${
+                            exp.review_status === 'disapproved'
+                              ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                              : 'bg-slate-800 text-amber-300 hover:bg-slate-700'
+                          }`}
+                          title={
+                            isOwner && exp.review_status === 'disapproved'
+                              ? 'Reply & Upload Proof'
+                              : 'Disapprove / Review Proof'
+                          }
+                        >
+                          <MessageSquareWarning className="w-4 h-4" />
+                          {isOwner && exp.review_status === 'disapproved' && <span>Reply</span>}
                         </button>
                       )}
 
@@ -701,6 +808,22 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-2">
+                            {(canManageReimbursements ||
+                              (isOwner &&
+                                (exp.review_status === 'disapproved' ||
+                                  exp.review_status === 'resubmitted'))) && (
+                              <button
+                                onClick={() => setClarifyingExpense(exp)}
+                                className={`p-1 rounded transition-colors ${
+                                  exp.review_status === 'disapproved'
+                                    ? 'text-rose-400 hover:text-rose-300'
+                                    : 'text-amber-400 hover:text-amber-300'
+                                }`}
+                                title="Disapprove / Proof Clarification"
+                              >
+                                <MessageSquareWarning className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             {canEdit && (
                               <button
                                 onClick={() => setEditingExpense(exp)}
@@ -745,6 +868,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
       <ReceiptPreviewModal
         expense={previewExpense}
         onClose={() => setPreviewExpense(null)}
+      />
+
+      <ExpenseClarificationModal
+        expense={clarifyingExpense}
+        onClose={() => setClarifyingExpense(null)}
+        onUpdated={onRefresh}
       />
     </div>
   );

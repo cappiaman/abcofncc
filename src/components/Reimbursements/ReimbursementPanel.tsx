@@ -1,10 +1,10 @@
 // ==============================================================================
 // REIMBURSEMENT SETTLEMENT PANEL (Admin & Secondary Admin)
-// - View owed amounts by team member (Gourav, etc.) or partner/worker/labor
-// - Enter payout amount to auto-allocate FIFO across pending bills OR check manually
-// - View ALL attached screenshots inline & fullscreen per expense
-// - Attach payout payment slip, approve settlement, mark Google Sheet rows GREEN
-// - Generate CA-ready itemized PDF with all screenshots & notify recipient
+// - Two clear tabs: 1) To Be Paid by Company, 2) Already Paid by Company History
+// - Scrollable multi-screenshot inline gallery + Lightbox using Service-Account Drive proxy
+// - Auto-Allocate custom payout amount FIFO across bills + turn Google Sheet GREEN
+// - Disapprove / Query transaction (notifies & texts worker for reply/proofs)
+// - Official Letterhead + Logo + Director Signature CA PDF + Send to CA & Worker
 // ==============================================================================
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -21,10 +21,9 @@ import {
   Reimbursement,
   ReimbursementAllocation,
 } from '../../types';
+import { resolveAttachmentImageSrc, useDriveImages } from '../../lib/driveImages';
 import {
-  fetchDriveImagesBase64,
   getNextReimbursementCode,
-  getReceiptImageUrl,
   supabase,
   triggerMarkReimbursedSheetRows,
   triggerReimbursementSlipArchive,
@@ -36,6 +35,7 @@ import {
   generateReimbursementPdf,
   getExpenseAttachments,
 } from '../../lib/reimbursementPdf';
+import { ExpenseClarificationModal } from '../Expenses/ExpenseClarificationModal';
 import {
   BadgeIndianRupee,
   Building2,
@@ -49,7 +49,9 @@ import {
   FileDown,
   History,
   Images,
+  Mail,
   MessageSquare,
+  MessageSquareWarning,
   Paperclip,
   RefreshCw,
   Send,
@@ -81,27 +83,9 @@ function getRemainingDue(exp: Expense): number {
   return Math.max(0, Number((Number(exp.amount) - Number(exp.reimbursed_amount || 0)).toFixed(2)));
 }
 
-function getAttachmentPreviewUrl(
-  att: ReceiptAttachment,
-  failedUrls: Record<string, boolean> = {},
-  driveImageCache: Record<string, string> = {}
-): string {
-  if (att.drive_file_id && driveImageCache[att.drive_file_id]) {
-    return driveImageCache[att.drive_file_id];
-  }
-  const driveThumb = att.drive_file_id
-    ? `https://drive.google.com/thumbnail?id=${att.drive_file_id}&sz=w800`
-    : '';
-  const storageUrl = att.path ? getReceiptImageUrl(att.path) : '';
-
-  if (driveThumb && !failedUrls[driveThumb]) return driveThumb;
-  if (storageUrl && !failedUrls[storageUrl]) return storageUrl;
-  return '';
-}
-
 /**
  * Allocate an entered payout amount across unpaid/partial expenses:
- * 1) Prefers an exact oldest-first subset sum match if <= 22 bills match within 1 paisa
+ * 1) Exact oldest-first subset sum match if <= 22 bills match within 1 paisa
  * 2) Otherwise greedily allocates FIFO (oldest first), allowing final partial allocation
  */
 function allocateAmountToExpenses(
@@ -117,11 +101,8 @@ function allocateAmountToExpenses(
   });
 
   const targetPaise = Math.round(targetAmount * 100);
-
-  // Exact subset match (search first 22 oldest bills)
   const limited = sorted.slice(0, 22);
   const subsetAlloc: number[] = [];
-  let foundExact = false;
 
   const findExact = (idx: number, remainingPaise: number): boolean => {
     if (Math.abs(remainingPaise) <= 1) return true;
@@ -135,20 +116,15 @@ function allocateAmountToExpenses(
     return findExact(idx + 1, remainingPaise);
   };
 
-  if (limited.length > 0 && targetPaise > 0) {
-    foundExact = findExact(0, targetPaise);
-  }
-
-  const allocationMap: Record<string, number> = {};
-  if (foundExact && subsetAlloc.length > 0) {
+  if (limited.length > 0 && targetPaise > 0 && findExact(0, targetPaise) && subsetAlloc.length > 0) {
+    const allocationMap: Record<string, number> = {};
     for (const i of subsetAlloc) {
-      const exp = limited[i];
-      allocationMap[exp.id] = getRemainingDue(exp);
+      allocationMap[limited[i].id] = getRemainingDue(limited[i]);
     }
     return allocationMap;
   }
 
-  // Greedy FIFO allocation (with partial allocation on last covered bill if needed)
+  const allocationMap: Record<string, number> = {};
   let remainingToAllocate = targetAmount;
   for (const exp of sorted) {
     if (remainingToAllocate <= 0.009) break;
@@ -172,7 +148,10 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   const { user, profile } = useAuth();
   const effectiveCompanies = companies && companies.length > 0 ? companies : DEFAULT_COMPANIES;
 
-  const [subTab, setSubTab] = useState<'settle' | 'history'>('settle');
+  // Two clear top modes requested:
+  // 1) 'to_pay' -> To Be Paid by Company (Owed Reimbursements)
+  // 2) 'paid_history' -> Already Paid by Company (Settled Vouchers + Direct Company Expenses)
+  const [subTab, setSubTab] = useState<'to_pay' | 'paid_history'>('to_pay');
   const [profiles, setProfiles] = useState<Profile[]>([]);
 
   // Filters & Selection
@@ -207,7 +186,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   } | null>(null);
   const [generatingPdfId, setGeneratingPdfId] = useState<string | null>(null);
 
-  // Lightbox Gallery
+  // Lightbox + Clarification Modals
   const [galleryState, setGalleryState] = useState<{
     title: string;
     subtitle: string;
@@ -215,21 +194,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     index: number;
   } | null>(null);
   const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
-  const [driveImageCache, setDriveImageCache] = useState<Record<string, string>>({});
-  const requestedDriveIdsRef = useRef<Set<string>>(new Set());
-
-  const preloadDriveIds = async (ids: string[]) => {
-    const missing = Array.from(new Set(ids.filter((id) => id && !requestedDriveIdsRef.current.has(id))));
-    if (missing.length === 0) return;
-    missing.forEach((id) => requestedDriveIdsRef.current.add(id));
-    for (let i = 0; i < missing.length; i += 25) {
-      const batch = missing.slice(i, i + 25);
-      const fetched = await fetchDriveImagesBase64(batch);
-      if (Object.keys(fetched).length > 0) {
-        setDriveImageCache((prev) => ({ ...prev, ...fetched }));
-      }
-    }
-  };
+  const [clarifyingExpense, setClarifyingExpense] = useState<Expense | null>(null);
 
   useEffect(() => {
     supabase
@@ -246,7 +211,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     setCompanyFilter(selectedCompanyId || '');
   }, [selectedCompanyId]);
 
-  // All unsettled or partially settled reimbursable expenses
+  // 1) Expenses To Be Paid by Company (unsettled or partial personal dues)
   const unsettledExpenses = useMemo(() => {
     return expenses.filter((exp) => {
       const remaining = getRemainingDue(exp);
@@ -258,6 +223,21 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
       return true;
     });
   }, [expenses, companyFilter, includeCompanyPaid]);
+
+  // 2) Expenses Already Paid by Company (company direct + reimbursed personal bills)
+  const alreadyPaidCompanyExpenses = useMemo(() => {
+    return expenses.filter((exp) => {
+      if (companyFilter && exp.company_id !== companyFilter) return false;
+      const isDirectCompany =
+        exp.paid_from === 'Company Account' || exp.paid_from === 'Company Petty Cash';
+      return isDirectCompany || exp.reimbursement_status === 'reimbursed';
+    });
+  }, [expenses, companyFilter]);
+
+  const filteredReimbursements = useMemo(() => {
+    if (!companyFilter) return reimbursements;
+    return reimbursements.filter((r) => r.company_id === companyFilter);
+  }, [reimbursements, companyFilter]);
 
   // Group owed reimbursement summary by team member
   const peopleOwed = useMemo(() => {
@@ -296,22 +276,34 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     return unsettledExpenses.filter((e) => e.user_id === personFilter);
   }, [unsettledExpenses, personFilter]);
 
-  useEffect(() => {
-    const idsToLoad: string[] = [];
-    visibleUnsettledExpenses.slice(0, 30).forEach((exp) => {
-      getExpenseAttachments(exp).forEach((att) => {
-        if (att.drive_file_id) idsToLoad.push(att.drive_file_id);
+  // Preload ALL visible Drive file IDs via Service Account proxy so EVERY screenshot renders reliably
+  const allVisibleDriveIds = useMemo(() => {
+    const ids: string[] = [];
+    if (subTab === 'to_pay') {
+      visibleUnsettledExpenses.forEach((exp) => {
+        getExpenseAttachments(exp).forEach((att) => {
+          if (att.drive_file_id) ids.push(att.drive_file_id);
+        });
       });
-    });
+    } else {
+      filteredReimbursements.forEach((r) => {
+        if (r.payment_slip_drive_id) ids.push(r.payment_slip_drive_id);
+      });
+      alreadyPaidCompanyExpenses.slice(0, 40).forEach((exp) => {
+        getExpenseAttachments(exp).forEach((att) => {
+          if (att.drive_file_id) ids.push(att.drive_file_id);
+        });
+      });
+    }
     if (galleryState) {
       galleryState.items.forEach((att) => {
-        if (att.drive_file_id) idsToLoad.push(att.drive_file_id);
+        if (att.drive_file_id) ids.push(att.drive_file_id);
       });
     }
-    if (idsToLoad.length > 0) {
-      preloadDriveIds(idsToLoad);
-    }
-  }, [visibleUnsettledExpenses, galleryState]);
+    return ids;
+  }, [subTab, visibleUnsettledExpenses, filteredReimbursements, alreadyPaidCompanyExpenses, galleryState]);
+
+  const { images: driveCache, isLoading: isLoadingDriveImages } = useDriveImages(allVisibleDriveIds);
 
   const handleSelectPerson = (targetUserId: string) => {
     setPersonFilter(targetUserId);
@@ -336,8 +328,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   }, [visibleUnsettledExpenses, allocationMap]);
 
   const allocatedTotal = useMemo(
-    () =>
-      Object.values(allocationMap).reduce((sum, val) => sum + Number(val || 0), 0),
+    () => Object.values(allocationMap).reduce((sum, val) => sum + Number(val || 0), 0),
     [allocationMap]
   );
 
@@ -354,13 +345,18 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
   };
 
   const selectAllVisible = () => {
-    if (selectedExpenses.length === visibleUnsettledExpenses.length && visibleUnsettledExpenses.length > 0) {
+    if (
+      selectedExpenses.length === visibleUnsettledExpenses.length &&
+      visibleUnsettledExpenses.length > 0
+    ) {
       setAllocationMap({});
       setPayoutAmountInput('');
     } else {
       const next: Record<string, number> = {};
       visibleUnsettledExpenses.forEach((exp) => {
-        next[exp.id] = getRemainingDue(exp);
+        if (exp.review_status !== 'disapproved') {
+          next[exp.id] = getRemainingDue(exp);
+        }
       });
       setAllocationMap(next);
       const newSum = Object.values(next).reduce((s, v) => s + v, 0);
@@ -383,16 +379,16 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     setErrorMsg(null);
     const amt = parseFloat(payoutAmountInput);
     if (isNaN(amt) || amt <= 0) {
-      setErrorMsg('Enter the amount you paid (e.g. 3000) to auto-allocate to pending transactions.');
+      setErrorMsg('Enter the amount paid (e.g. 3000) to auto-allocate to pending transactions.');
       return;
     }
-    const nextMap = allocateAmountToExpenses(visibleUnsettledExpenses, amt);
+    const eligible = visibleUnsettledExpenses.filter((e) => e.review_status !== 'disapproved');
+    const nextMap = allocateAmountToExpenses(eligible, amt);
     setAllocationMap(nextMap);
 
-    // Auto-detect single recipient if not set
     const pickedIds = new Set(Object.keys(nextMap));
     const pickedUsers = Array.from(
-      new Set(visibleUnsettledExpenses.filter((e) => pickedIds.has(e.id)).map((e) => e.user_id))
+      new Set(eligible.filter((e) => pickedIds.has(e.id)).map((e) => e.user_id))
     );
     if (pickedUsers.length === 1 && !recipientName.trim()) {
       const uid = pickedUsers[0];
@@ -446,11 +442,10 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     const enteredAmt = parseFloat(payoutAmountInput);
     const finalTotalAmount = !isNaN(enteredAmt) && enteredAmt > 0 ? enteredAmt : allocatedTotal;
     if (Math.abs(finalTotalAmount - allocatedTotal) > 0.5 && allocatedTotal < finalTotalAmount) {
-      // Proceed only when allocated matches or exceeds, OR allow exact allocated
       setErrorMsg(
-        `Entered payout (${formatINR(finalTotalAmount)}) exceeds selected expenses (${formatINR(
+        `Entered payout (${formatINR(finalTotalAmount)}) exceeds selected bills (${formatINR(
           allocatedTotal
-        )}). Click Auto-Allocate or select more bills to allocate the full amount.`
+        )}). Click Auto-Allocate or select more bills.`
       );
       return;
     }
@@ -521,7 +516,6 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         throw new Error(rmbErr?.message || 'Failed to save reimbursement voucher.');
       }
 
-      // Update each allocated expense with exact reimbursed_amount and status
       const byCompanyGreen: Record<string, string[]> = {};
       const byCompanyPartial: Record<string, string[]> = {};
 
@@ -534,6 +528,9 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
             reimbursement_id: createdRmb.id,
             reimbursement_status: alloc.status,
             reimbursed_amount: newReimb,
+            review_status: 'approved',
+            reviewed_by: profile?.full_name || 'Admin',
+            reviewed_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           })
           .eq('id', exp.id);
@@ -551,7 +548,6 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         }
       }
 
-      // Highlight fully reimbursed rows GREEN in Google Sheets so they are never double-paid!
       let totalSheetMarked = 0;
       const allCompIds = Array.from(
         new Set([...Object.keys(byCompanyGreen), ...Object.keys(byCompanyPartial)])
@@ -567,25 +563,23 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         }
       }
 
-      // Notify every team member whose expenses were settled
       const notifyTargets = resolvedRecipientUserId ? [resolvedRecipientUserId] : uniqueSubmitters;
       if (notifyTargets.length > 0) {
         const approverDisplay = profile?.full_name || 'Admin';
         const notifRows = notifyTargets.map((uid) => ({
           recipient_user_id: uid,
-          title: `Reimbursement Approved: ${formatINR(allocatedTotal)} (${voucherCode})`,
+          title: `Expense Cleared & Reimbursed: ${formatINR(allocatedTotal)} (${voucherCode})`,
           message: `${approverDisplay} paid ${formatINR(allocatedTotal)} for ${
             selectedExpenses.length
           } expense${selectedExpenses.length > 1 ? 's' : ''} (${finalRecipientName}) via ${paymentMethod}${
             paymentRef.trim() ? ` (Ref: ${paymentRef.trim()})` : ''
-          }. Settled rows are marked green in Google Sheets.`,
+          }. Official letterhead CA PDF is ready.`,
           type: 'reimbursement_approved',
           related_reimbursement_id: createdRmb.id,
         }));
         await supabase.from('notifications').insert(notifRows);
       }
 
-      // Archive slip to Drive
       triggerReimbursementSlipArchive(createdRmb.id);
 
       const slipLocalUrl = slipPreviewUrl;
@@ -599,7 +593,6 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         sheetMarked: totalSheetMarked,
       });
 
-      // Automatically generate the CA PDF immediately on approval!
       generateReimbursementPdf({
         reimbursement: settledRmb,
         expenses: settledList,
@@ -644,11 +637,25 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
     }
   };
 
+  const buildShareText = (rmb: Reimbursement, linkedExpenses: Expense[]) => {
+    const comp = effectiveCompanies.find((c) => c.id === rmb.company_id);
+    const lines = linkedExpenses
+      .map((e, i) => `${i + 1}. ${e.receipt_code} (${formatDate(e.expense_date)}): ${formatINR(e.amount)} - ${e.description}`)
+      .join('\n');
+    return `${comp?.name || 'Company'} — Reimbursement Voucher ${rmb.voucher_code}\nPaid To: ${rmb.recipient_name}\nAmount Paid: ${formatINR(
+      rmb.total_amount
+    )}\nDate: ${formatDate(rmb.payment_date)} | Mode: ${rmb.payment_method}${
+      rmb.payment_reference ? ` | Ref: ${rmb.payment_reference}` : ''
+    }\n\nSettled Expenses:\n${lines}${
+      rmb.payment_slip_drive_url ? `\n\nPayout Slip (Drive): ${rmb.payment_slip_drive_url}` : ''
+    }\n\n(Please attach the downloaded PDF: ${rmb.voucher_code}.pdf)`;
+  };
+
   const totalPendingAmount = peopleOwed.reduce((s, p) => s + p.total, 0);
 
   return (
     <div className="w-full min-w-0 space-y-5 pb-6">
-      {/* Top Banner Header */}
+      {/* Top Banner Header with Two Clear Tabs */}
       <div className="fyn-blue-panel rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -659,117 +666,127 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           </div>
           <h2 className="text-lg sm:text-xl font-extrabold text-white mt-1 flex items-center gap-2">
             <BadgeIndianRupee className="w-5 h-5 text-sky-400 shrink-0" />
-            Reimbursement Settlements &amp; CA PDF
+            Reimbursements &amp; Company Payments
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Auto-allocate payout amounts, inspect all uploaded screenshots, turn settled Google Sheet rows GREEN, and export CA PDFs.
+            Inspect Drive screenshots, disapprove/query unclear bills, auto-allocate payouts, mark Sheets GREEN &amp; send letterhead CA PDFs.
           </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <button
             type="button"
-            onClick={() => setSubTab('settle')}
+            onClick={() => setSubTab('to_pay')}
             className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
-              subTab === 'settle'
-                ? 'fyn-pill-active text-white'
+              subTab === 'to_pay'
+                ? 'fyn-pill-active text-amber-200'
                 : 'bg-black border border-slate-800 text-slate-400 hover:text-white'
             }`}
           >
-            <Send className="w-3.5 h-3.5" />
-            <span>Pending ({unsettledExpenses.length})</span>
+            <Send className="w-3.5 h-3.5 text-amber-400" />
+            <span>To Be Paid ({unsettledExpenses.length})</span>
           </button>
           <button
             type="button"
-            onClick={() => setSubTab('history')}
+            onClick={() => setSubTab('paid_history')}
             className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
-              subTab === 'history'
-                ? 'fyn-pill-active text-white'
+              subTab === 'paid_history'
+                ? 'fyn-pill-active text-emerald-200'
                 : 'bg-black border border-slate-800 text-slate-400 hover:text-white'
             }`}
           >
-            <History className="w-3.5 h-3.5" />
-            <span>Settled Vouchers ({reimbursements.length})</span>
+            <History className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Already Paid ({filteredReimbursements.length} / {alreadyPaidCompanyExpenses.length})</span>
           </button>
         </div>
       </div>
 
-      {/* Just-Approved Success Card */}
-      {lastSettled && (
-        <div className="fyn-blue-panel rounded-2xl p-4 sm:p-5 border-emerald-500/40 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-sm font-bold text-white">
-                  Settled {formatINR(lastSettled.reimbursement.total_amount)} for{' '}
-                  {lastSettled.reimbursement.recipient_name}
-                </div>
-                <div className="text-xs text-slate-300 mt-0.5">
-                  Voucher{' '}
-                  <span className="font-mono text-sky-400">{lastSettled.reimbursement.voucher_code}</span>{' '}
-                  • Notification sent •{' '}
-                  {lastSettled.sheetMarked
-                    ? `${lastSettled.sheetMarked} row${lastSettled.sheetMarked > 1 ? 's' : ''} turned GREEN in Google Sheets`
-                    : 'Google Sheet updated'}{' '}
-                  • CA PDF generated.
+      {/* Just-Approved Success Card with CA PDF + Send to CA + Send to Worker */}
+      {lastSettled && (() => {
+        const compObj = effectiveCompanies.find((c) => c.id === lastSettled.reimbursement.company_id);
+        const shareBody = buildShareText(lastSettled.reimbursement, lastSettled.expenses);
+        return (
+          <div className="fyn-blue-panel rounded-2xl p-4 sm:p-5 border-emerald-500/40 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-sm font-bold text-white">
+                    Settled {formatINR(lastSettled.reimbursement.total_amount)} for{' '}
+                    {lastSettled.reimbursement.recipient_name}
+                  </div>
+                  <div className="text-xs text-slate-300 mt-0.5">
+                    Voucher{' '}
+                    <span className="font-mono text-sky-400">
+                      {lastSettled.reimbursement.voucher_code}
+                    </span>{' '}
+                    • Clearance notification sent •{' '}
+                    {lastSettled.sheetMarked
+                      ? `${lastSettled.sheetMarked} row${lastSettled.sheetMarked > 1 ? 's' : ''} turned GREEN in Google Sheets`
+                      : 'Google Sheet updated'}{' '}
+                    • Official Letterhead CA PDF generated.
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setLastSettled(null)}
+                className="text-xs text-slate-400 hover:text-white self-end sm:self-center"
+              >
+                Dismiss
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setLastSettled(null)}
-              className="text-xs text-slate-400 hover:text-white self-end sm:self-center"
-            >
-              Dismiss
-            </button>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() =>
+                  handleDownloadPdf(
+                    lastSettled.reimbursement,
+                    lastSettled.expenses,
+                    lastSettled.slipLocalUrl
+                  )
+                }
+                disabled={generatingPdfId === lastSettled.reimbursement.id}
+                className="fyn-btn-primary px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60"
+              >
+                {generatingPdfId === lastSettled.reimbursement.id ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileDown className="w-4 h-4" />
+                )}
+                <span>Download Letterhead CA PDF</span>
+              </button>
+
+              <a
+                href={`mailto:${encodeURIComponent(compObj?.ca_email || '')}?subject=${encodeURIComponent(
+                  `CA Reimbursement Voucher ${lastSettled.reimbursement.voucher_code} (${formatINR(
+                    lastSettled.reimbursement.total_amount
+                  )})`
+                )}&body=${encodeURIComponent(shareBody)}`}
+                className="px-3.5 py-2 rounded-xl bg-black border border-sky-500/40 hover:border-sky-400 text-sky-300 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>Send to CA{compObj?.ca_name ? ` (${compObj.ca_name})` : ''}</span>
+              </a>
+
+              <a
+                href={`https://wa.me/${(compObj?.ca_phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(
+                  shareBody
+                )}`}
+                target="_blank"
+                rel="noreferrer"
+                className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>WhatsApp Worker / CA</span>
+              </a>
+            </div>
           </div>
+        );
+      })()}
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() =>
-                handleDownloadPdf(
-                  lastSettled.reimbursement,
-                  lastSettled.expenses,
-                  lastSettled.slipLocalUrl
-                )
-              }
-              disabled={generatingPdfId === lastSettled.reimbursement.id}
-              className="fyn-btn-primary px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 disabled:opacity-60"
-            >
-              {generatingPdfId === lastSettled.reimbursement.id ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <FileDown className="w-4 h-4" />
-              )}
-              <span>Download CA PDF Again</span>
-            </button>
-
-            <a
-              href={`https://wa.me/?text=${encodeURIComponent(
-                `Hi ${lastSettled.reimbursement.recipient_name}, your reimbursement of ${formatINR(
-                  lastSettled.reimbursement.total_amount
-                )} (${lastSettled.reimbursement.voucher_code}) for ${
-                  lastSettled.reimbursement.expense_count
-                } expense(s) has been approved and paid from ${lastSettled.reimbursement.paid_from}${
-                  lastSettled.reimbursement.payment_reference
-                    ? ` (Ref: ${lastSettled.reimbursement.payment_reference})`
-                    : ''
-                }.`
-              )}`}
-              target="_blank"
-              rel="noreferrer"
-              className="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>Share via WhatsApp</span>
-            </a>
-          </div>
-        </div>
-      )}
-
-      {subTab === 'settle' ? (
+      {subTab === 'to_pay' ? (
         <>
           {/* People Owed Cards + Smart Payout Amount Allocator */}
           <div className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
@@ -777,13 +794,18 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
                   <Users className="w-4 h-4 text-sky-400" />
-                  Company Owes Reimbursement To
+                  To Be Paid by Company (Owed Reimbursements)
                 </h3>
                 <p className="text-[11px] text-slate-400">
                   Total unsettled personal dues:{' '}
                   <span className="font-mono font-bold text-sky-300">
                     {formatINR(totalPendingAmount)}
                   </span>
+                  {isLoadingDriveImages && (
+                    <span className="ml-2 text-sky-400 animate-pulse">
+                      • Loading Drive receipt previews...
+                    </span>
+                  )}
                 </p>
               </div>
 
@@ -822,11 +844,11 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex gap-2 overflow-x-auto pb-1">
               <button
                 type="button"
                 onClick={() => handleSelectPerson('all')}
-                className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-all text-left ${
+                className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-all text-left shrink-0 ${
                   personFilter === 'all'
                     ? 'fyn-pill-active text-white'
                     : 'bg-black border-slate-800 text-slate-300 hover:border-slate-700'
@@ -843,7 +865,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                   key={person.userId}
                   type="button"
                   onClick={() => handleSelectPerson(person.userId)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all text-left ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all text-left shrink-0 ${
                     personFilter === person.userId
                       ? 'fyn-pill-active text-white'
                       : 'bg-black border-slate-800 text-slate-300 hover:border-slate-700'
@@ -905,7 +927,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left: Selectable Pending Expenses + Inline All-Screenshots Strip */}
+            {/* Left: Selectable Pending Expenses + Scrollable Drive Screenshot Strips */}
             <div className="lg:col-span-7 fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
                 <div>
@@ -913,7 +935,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                     Pending Expenses ({visibleUnsettledExpenses.length})
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Green allocation = 100% settled (row turns GREEN in Google Sheets). Amber = partial.
+                    Scroll thumbnails horizontally, tap to zoom/verify, or click Query/Disapprove if proof is missing.
                   </p>
                 </div>
 
@@ -950,12 +972,16 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                       profiles.find((p) => p.id === exp.user_id)?.full_name ||
                       exp.user?.full_name ||
                       'Member';
+                    const isDisapproved = exp.review_status === 'disapproved';
+                    const isResubmitted = exp.review_status === 'resubmitted';
 
                     return (
                       <div
                         key={exp.id}
                         className={`rounded-xl border p-3.5 transition-all space-y-3 ${
-                          isPartialAlloc
+                          isDisapproved
+                            ? 'bg-rose-500/10 border-rose-500/40'
+                            : isPartialAlloc
                             ? 'bg-amber-500/10 border-amber-400/50'
                             : isChecked
                             ? 'bg-emerald-500/10 border-emerald-400/50 shadow-[0_0_16px_rgba(16,185,129,0.12)]'
@@ -965,9 +991,10 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                         <div className="flex items-start gap-3">
                           <button
                             type="button"
+                            disabled={isDisapproved}
                             onClick={() => toggleExpense(exp)}
                             aria-label={`Select ${exp.receipt_code}`}
-                            className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                            className={`mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors disabled:opacity-30 ${
                               isChecked
                                 ? 'bg-sky-500 border-sky-400 text-black'
                                 : 'bg-slate-900 border-slate-700 hover:border-sky-400'
@@ -977,8 +1004,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                           </button>
 
                           <div
-                            onClick={() => toggleExpense(exp)}
-                            className="flex-1 min-w-0 cursor-pointer space-y-1"
+                            onClick={() => !isDisapproved && toggleExpense(exp)}
+                            className={`flex-1 min-w-0 space-y-1 ${!isDisapproved ? 'cursor-pointer' : ''}`}
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
@@ -997,6 +1024,21 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                                       {formatINR(exp.reimbursed_amount || 0)} paid earlier
                                     </span>
                                   )}
+                                  {isDisapproved && (
+                                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold">
+                                      Disapproved • Waiting Proof
+                                    </span>
+                                  )}
+                                  {isResubmitted && (
+                                    <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-bold">
+                                      Worker Replied • Verify
+                                    </span>
+                                  )}
+                                  {exp.review_status === 'approved' && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                                      Cleared
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-[11px] text-slate-400 mt-0.5">
                                   {formatDate(exp.expense_date)} • {formatTime12(exp.expense_time)} •{' '}
@@ -1008,11 +1050,6 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                                 <div className="font-mono text-sm sm:text-base font-bold text-emerald-400">
                                   {formatINR(remainingDue)}
                                 </div>
-                                {remainingDue < Number(exp.amount) - 0.01 && (
-                                  <div className="text-[10px] text-slate-400 font-mono">
-                                    of {formatINR(exp.amount)}
-                                  </div>
-                                )}
                                 {isChecked && (
                                   <div
                                     className={`text-[10px] font-bold font-mono mt-0.5 ${
@@ -1030,20 +1067,58 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                             <div className="text-xs text-white font-medium break-words">
                               {exp.description}
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
-                              <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
-                                {exp.category}
-                                {exp.sub_category ? ` / ${exp.sub_category}` : ''}
-                              </span>
-                              {exp.merchant_or_payee && <span>Payee: {exp.merchant_or_payee}</span>}
-                              {exp.payment_id && (
-                                <span className="font-mono text-slate-400">Ref: {exp.payment_id}</span>
-                              )}
+                            {exp.review_note && (
+                              <div className="text-[11px] text-amber-300 bg-amber-500/10 rounded-lg px-2 py-1 border border-amber-500/20">
+                                Query: {exp.review_note}
+                                {exp.worker_reply && (
+                                  <span className="block text-sky-300 mt-0.5">
+                                    Reply: {exp.worker_reply}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                                  {exp.category}
+                                  {exp.sub_category ? ` / ${exp.sub_category}` : ''}
+                                </span>
+                                {exp.merchant_or_payee && (
+                                  <span>Payee: {exp.merchant_or_payee}</span>
+                                )}
+                                {exp.payment_id && (
+                                  <span className="font-mono text-slate-400">
+                                    Ref: {exp.payment_id}
+                                  </span>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setClarifyingExpense(exp);
+                                }}
+                                className={`px-2 py-1 rounded-lg text-[10px] font-semibold inline-flex items-center gap-1 border transition-colors ${
+                                  isResubmitted
+                                    ? 'fyn-pill-active text-sky-200'
+                                    : 'bg-black border-slate-800 hover:border-amber-400 text-amber-300'
+                                }`}
+                              >
+                                <MessageSquareWarning className="w-3 h-3" />
+                                <span>
+                                  {isDisapproved
+                                    ? 'Review / Clear'
+                                    : isResubmitted
+                                    ? 'Inspect Reply & Clear'
+                                    : 'Disapprove / Query'}
+                                </span>
+                              </button>
                             </div>
                           </div>
                         </div>
 
-                        {/* ALL Uploaded Screenshots Visible Inline */}
+                        {/* ALL Uploaded Screenshots Visible Inline in Horizontal Scrollable Strip */}
                         {attachments.length > 0 ? (
                           <div className="pl-8 pt-2 border-t border-slate-800/80 space-y-1.5">
                             <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
@@ -1051,16 +1126,16 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                               <span>
                                 {attachments.length}{' '}
                                 {attachments.length === 1
-                                  ? 'Uploaded Screenshot'
-                                  : 'Uploaded Screenshots (Tap to inspect)'}
+                                  ? 'Uploaded Receipt'
+                                  : 'Uploaded Receipts (Scroll & tap to inspect)'}
                               </span>
                             </div>
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex items-center gap-2 overflow-x-auto pb-1.5">
                               {attachments.map((att, idx) => {
-                                const thumbUrl = getAttachmentPreviewUrl(
+                                const thumbUrl = resolveAttachmentImageSrc(
                                   att,
-                                  failedImageUrls,
-                                  driveImageCache
+                                  driveCache,
+                                  failedImageUrls
                                 );
                                 return (
                                   <button
@@ -1083,22 +1158,22 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                                       <img
                                         src={thumbUrl}
                                         alt={`${exp.receipt_code} screenshot ${idx + 1}`}
-                                        onError={() => {
+                                        onError={() =>
                                           setFailedImageUrls((prev) => ({
                                             ...prev,
                                             [thumbUrl]: true,
-                                          }));
-                                          if (att.drive_file_id) {
-                                            requestedDriveIdsRef.current.delete(att.drive_file_id);
-                                            preloadDriveIds([att.drive_file_id]);
-                                          }
-                                        }}
+                                          }))
+                                        }
                                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                                       />
                                     ) : (
                                       <div className="w-full h-full flex flex-col items-center justify-center p-1 text-[9px] text-sky-300">
-                                        <ExternalLink className="w-3.5 h-3.5 mb-0.5" />
-                                        <span>Drive</span>
+                                        {isLoadingDriveImages ? (
+                                          <RefreshCw className="w-3.5 h-3.5 animate-spin mb-0.5" />
+                                        ) : (
+                                          <ExternalLink className="w-3.5 h-3.5 mb-0.5" />
+                                        )}
+                                        <span>{isLoadingDriveImages ? 'Loading' : 'Drive'}</span>
                                       </div>
                                     )}
                                     <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/80 text-[9px] font-mono text-white">
@@ -1309,7 +1384,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                         {slipFile?.name || 'Payment slip attached'}
                       </div>
                       <div className="text-[11px] text-emerald-400">
-                        Ready for settlement, Drive &amp; CA PDF
+                        Ready for settlement, Drive &amp; Letterhead PDF
                       </div>
                     </div>
                     <button
@@ -1341,13 +1416,13 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                 {isSettling ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Settling, Turning Rows Green &amp; Generating PDF...</span>
+                    <span>Settling, Turning Sheet Green &amp; Creating Letterhead PDF...</span>
                   </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
                     <span>
-                      Approve Settlement ({formatINR(allocatedTotal)}) + Sheet Green + PDF
+                      Approve ({formatINR(allocatedTotal)}) + Sheet Green + CA PDF
                     </span>
                   </>
                 )}
@@ -1356,125 +1431,189 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           </div>
         </>
       ) : (
-        /* Settled History & CA PDF Download Tab */
-        <div className="space-y-3">
-          {reimbursements.length === 0 ? (
-            <div className="fyn-glass-card rounded-2xl p-10 text-center text-slate-400 text-sm">
-              No reimbursement vouchers settled yet.
-            </div>
-          ) : (
-            reimbursements.map((rmb) => {
-              const rmbIdSet = new Set(rmb.expense_ids || []);
-              const linkedExpenses = expenses.filter(
-                (e) => e.reimbursement_id === rmb.id || rmbIdSet.has(e.id)
-              );
-              const comp = effectiveCompanies.find((c) => c.id === rmb.company_id);
+        /* TAB 2: Already Paid by Company (Settled Reimbursement Vouchers + Company-Paid Expenses) */
+        <div className="space-y-5">
+          {/* Settled Reimbursement Vouchers with Official Letterhead CA PDF + Send to CA / Worker */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              Settled Reimbursement Vouchers ({filteredReimbursements.length})
+            </h3>
+            {filteredReimbursements.length === 0 ? (
+              <div className="fyn-glass-card rounded-2xl p-8 text-center text-slate-400 text-xs">
+                No reimbursement vouchers settled yet.
+              </div>
+            ) : (
+              filteredReimbursements.map((rmb) => {
+                const rmbIdSet = new Set(rmb.expense_ids || []);
+                const linkedExpenses = expenses.filter(
+                  (e) => e.reimbursement_id === rmb.id || rmbIdSet.has(e.id)
+                );
+                const comp = effectiveCompanies.find((c) => c.id === rmb.company_id);
+                const shareBody = buildShareText(rmb, linkedExpenses);
 
-              return (
-                <div key={rmb.id} className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-xs font-bold text-sky-400">
-                          {rmb.voucher_code}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                          SETTLED • SHEET GREEN
-                        </span>
-                        {comp && (
-                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                            <Building2 className="w-3 h-3" />
-                            {comp.code}
+                return (
+                  <div key={rmb.id} className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-xs font-bold text-sky-400">
+                            {rmb.voucher_code}
                           </span>
-                        )}
-                      </div>
-                      <div className="text-sm font-bold text-white">
-                        Paid {formatINR(rmb.total_amount)} to {rmb.recipient_name}{' '}
-                        <span className="text-xs font-normal text-slate-400">
-                          ({rmb.recipient_role_label})
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1">
-                          <Calendar className="w-3 h-3" />
-                          {formatDate(rmb.payment_date)}
-                        </span>
-                        <span>• {rmb.payment_method}</span>
-                        <span>• From: {rmb.paid_from}</span>
-                        {rmb.payment_reference && (
-                          <span className="font-mono text-sky-300">
-                            • UTR: {rmb.payment_reference}
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                            SETTLED • SHEET GREEN
                           </span>
-                        )}
-                        <span>• Approved by {rmb.approved_by_name}</span>
+                          {comp && (
+                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                              <Building2 className="w-3 h-3" />
+                              {comp.code}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-sm font-bold text-white">
+                          Paid {formatINR(rmb.total_amount)} to {rmb.recipient_name}{' '}
+                          <span className="text-xs font-normal text-slate-400">
+                            ({rmb.recipient_role_label})
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="w-3 h-3" />
+                            {formatDate(rmb.payment_date)}
+                          </span>
+                          <span>• {rmb.payment_method}</span>
+                          <span>• From: {rmb.paid_from}</span>
+                          {rmb.payment_reference && (
+                            <span className="font-mono text-sky-300">
+                              • UTR: {rmb.payment_reference}
+                            </span>
+                          )}
+                          <span>• Approved by {rmb.approved_by_name}</span>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {(rmb.payment_slip_drive_url || rmb.payment_slip_path) && (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {(rmb.payment_slip_drive_url || rmb.payment_slip_path) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGalleryState({
+                                title: `Payout Slip — ${rmb.voucher_code}`,
+                                subtitle: `Paid ${formatINR(rmb.total_amount)} to ${rmb.recipient_name}`,
+                                items: [
+                                  {
+                                    path: rmb.payment_slip_path,
+                                    drive_file_id: rmb.payment_slip_drive_id,
+                                    drive_file_url: rmb.payment_slip_drive_url,
+                                    name: rmb.voucher_code,
+                                  },
+                                ],
+                                index: 0,
+                              })
+                            }
+                            className="px-3 py-2 rounded-xl bg-black border border-slate-700 hover:border-sky-400 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5"
+                          >
+                            <Paperclip className="w-3.5 h-3.5 text-sky-400" />
+                            <span>View Slip</span>
+                          </button>
+                        )}
+
                         <button
                           type="button"
-                          onClick={() =>
-                            setGalleryState({
-                              title: `Payout Slip — ${rmb.voucher_code}`,
-                              subtitle: `Paid ${formatINR(rmb.total_amount)} to ${rmb.recipient_name}`,
-                              items: [
-                                {
-                                  path: rmb.payment_slip_path,
-                                  drive_file_id: rmb.payment_slip_drive_id,
-                                  drive_file_url: rmb.payment_slip_drive_url,
-                                  name: rmb.voucher_code,
-                                },
-                              ],
-                              index: 0,
-                            })
-                          }
-                          className="px-3 py-2 rounded-xl bg-black border border-slate-700 hover:border-sky-400 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5"
+                          onClick={() => handleDownloadPdf(rmb, linkedExpenses)}
+                          disabled={generatingPdfId === rmb.id}
+                          className="fyn-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
                         >
-                          <Paperclip className="w-3.5 h-3.5 text-sky-400" />
-                          <span>View Slip</span>
+                          {generatingPdfId === rmb.id ? (
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                          <span>CA Letterhead PDF</span>
                         </button>
-                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadPdf(rmb, linkedExpenses)}
-                        disabled={generatingPdfId === rmb.id}
-                        className="fyn-btn-primary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
-                      >
-                        {generatingPdfId === rmb.id ? (
-                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Download className="w-3.5 h-3.5" />
-                        )}
-                        <span>Download CA PDF</span>
-                      </button>
+                        <a
+                          href={`mailto:${encodeURIComponent(comp?.ca_email || '')}?subject=${encodeURIComponent(
+                            `CA Voucher ${rmb.voucher_code} (${formatINR(rmb.total_amount)})`
+                          )}&body=${encodeURIComponent(shareBody)}`}
+                          className="px-3 py-2 rounded-xl bg-black border border-sky-500/40 hover:border-sky-400 text-xs font-semibold text-sky-300 inline-flex items-center gap-1.5"
+                          title="Send voucher details to CA email"
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          <span>Send to CA</span>
+                        </a>
+
+                        <a
+                          href={`mailto:${encodeURIComponent(rmb.recipient_email || '')}?subject=${encodeURIComponent(
+                            `Reimbursement Paid: ${rmb.voucher_code} (${formatINR(rmb.total_amount)})`
+                          )}&body=${encodeURIComponent(shareBody)}`}
+                          className="px-3 py-2 rounded-xl bg-black border border-emerald-500/40 hover:border-emerald-400 text-xs font-semibold text-emerald-300 inline-flex items-center gap-1.5"
+                          title="Send settlement confirmation to worker"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Send to Worker</span>
+                        </a>
+                      </div>
+                    </div>
+
+                    {linkedExpenses.length > 0 && (
+                      <div className="pt-2 border-t border-slate-800/80 flex flex-wrap gap-1.5 text-[11px]">
+                        {linkedExpenses.map((exp) => (
+                          <span
+                            key={exp.id}
+                            className="px-2 py-0.5 rounded-lg bg-black border border-slate-800 text-slate-300 font-mono"
+                          >
+                            {exp.receipt_code}: {formatINR(exp.amount)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* All Direct Company-Paid + Reimbursed Expenses Ledger */}
+          <div className="fyn-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+            <h3 className="text-sm font-bold text-white flex items-center justify-between gap-2">
+              <span>All Expenses Already Paid by Company ({alreadyPaidCompanyExpenses.length})</span>
+              <span className="font-mono text-emerald-400">
+                {formatINR(alreadyPaidCompanyExpenses.reduce((s, e) => s + Number(e.amount), 0))}
+              </span>
+            </h3>
+            <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+              {alreadyPaidCompanyExpenses.map((exp) => (
+                <div
+                  key={exp.id}
+                  className="p-3 rounded-xl bg-black/80 border border-slate-800 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono font-bold text-sky-400">{exp.receipt_code}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+                        {exp.reimbursement_status === 'reimbursed' ? 'Reimbursed' : exp.paid_from}
+                      </span>
+                    </div>
+                    <div className="text-white truncate mt-0.5">{exp.description}</div>
+                    <div className="text-[10px] text-slate-400">
+                      {formatDate(exp.expense_date)} • {exp.merchant_or_payee}
                     </div>
                   </div>
-
-                  {linkedExpenses.length > 0 && (
-                    <div className="pt-2 border-t border-slate-800/80 flex flex-wrap gap-1.5 text-[11px]">
-                      {linkedExpenses.map((exp) => (
-                        <span
-                          key={exp.id}
-                          className="px-2 py-0.5 rounded-lg bg-black border border-slate-800 text-slate-300 font-mono"
-                        >
-                          {exp.receipt_code}: {formatINR(exp.amount)}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  <div className="font-mono font-bold text-emerald-400 shrink-0">
+                    {formatINR(exp.amount)}
+                  </div>
                 </div>
-              );
-            })
-          )}
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Fullscreen Lightbox for Multi-Screenshot / Slip Inspection */}
+      {/* Fullscreen Lightbox for Multi-Screenshot / Slip Inspection (Scrollable Filmstrip + Zoom) */}
       {galleryState && (
         <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-2xl fyn-blue-panel rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
+          <div className="w-full max-w-3xl fyn-blue-panel rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
             <div className="flex items-center justify-between gap-2 p-4 border-b border-slate-800">
               <div className="min-w-0">
                 <h4 className="text-sm font-bold text-white truncate">{galleryState.title}</h4>
@@ -1491,20 +1630,30 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
 
             {galleryState.items.length > 1 && (
               <div className="px-4 py-2 bg-black/80 border-b border-slate-800 flex items-center gap-2 overflow-x-auto">
-                {galleryState.items.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setGalleryState({ ...galleryState, index: idx })}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold shrink-0 ${
-                      idx === galleryState.index
-                        ? 'fyn-pill-active text-white'
-                        : 'bg-slate-900 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    Screenshot #{idx + 1}
-                  </button>
-                ))}
+                {galleryState.items.map((att, idx) => {
+                  const stripUrl = resolveAttachmentImageSrc(att, driveCache, failedImageUrls);
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setGalleryState({ ...galleryState, index: idx })}
+                      className={`p-1 rounded-xl text-xs font-semibold shrink-0 flex items-center gap-1.5 border ${
+                        idx === galleryState.index
+                          ? 'fyn-pill-active text-white'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {stripUrl && (
+                        <img
+                          src={stripUrl}
+                          alt={`Thumb ${idx + 1}`}
+                          className="w-8 h-10 object-cover rounded"
+                        />
+                      )}
+                      <span className="pr-1.5">#{idx + 1}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -1512,22 +1661,28 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
               {(() => {
                 const current = galleryState.items[galleryState.index];
                 const imgUrl = current
-                  ? getAttachmentPreviewUrl(current, failedImageUrls, driveImageCache)
+                  ? resolveAttachmentImageSrc(current, driveCache, failedImageUrls)
                   : '';
                 if (imgUrl) {
                   return (
                     <img
                       src={imgUrl}
                       alt={`Screenshot ${galleryState.index + 1}`}
-                      onError={() => {
-                        setFailedImageUrls((prev) => ({ ...prev, [imgUrl]: true }));
-                        if (current?.drive_file_id) {
-                          requestedDriveIdsRef.current.delete(current.drive_file_id);
-                          preloadDriveIds([current.drive_file_id]);
-                        }
-                      }}
-                      className="max-w-full max-h-[60vh] object-contain rounded-lg"
+                      onError={() =>
+                        setFailedImageUrls((prev) => ({ ...prev, [imgUrl]: true }))
+                      }
+                      className="max-w-full max-h-[62vh] object-contain rounded-lg"
                     />
+                  );
+                }
+                if (isLoadingDriveImages) {
+                  return (
+                    <div className="text-center space-y-2">
+                      <RefreshCw className="w-7 h-7 text-sky-400 animate-spin mx-auto" />
+                      <p className="text-xs text-slate-300">
+                        Loading receipt from Google Drive...
+                      </p>
+                    </div>
                   );
                 }
                 return (
@@ -1588,6 +1743,13 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
           </div>
         </div>
       )}
+
+      {/* Disapprove / Worker Proof Clarification Modal */}
+      <ExpenseClarificationModal
+        expense={clarifyingExpense}
+        onClose={() => setClarifyingExpense(null)}
+        onUpdated={onRefresh}
+      />
     </div>
   );
 };
