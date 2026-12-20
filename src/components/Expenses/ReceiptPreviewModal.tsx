@@ -12,6 +12,7 @@ import {
   resolveAttachmentImageSrc,
   useDriveImages,
 } from '../../lib/driveImages';
+import { smartCropImageUrl } from '../../lib/smartCrop';
 import { formatDate, formatINR } from '../../lib/utils';
 import {
   X,
@@ -24,6 +25,7 @@ import {
   ZoomOut,
   RotateCw,
   Maximize2,
+  Crop,
   RefreshCw,
 } from 'lucide-react';
 
@@ -53,6 +55,8 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
   const [rotation, setRotation] = useState<number>(0);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
+  const [isAutoCropped, setIsAutoCropped] = useState<boolean>(true);
+  const [croppedMap, setCroppedMap] = useState<Record<string, string>>({});
   const dragOriginRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const didDragMoveRef = useRef<boolean>(false);
 
@@ -133,12 +137,30 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, activeIndex, attachments.length, zoom]);
 
-  if (!isOpen) return null;
-
   const activeAttachment = attachments[activeIndex] || attachments[0];
-  const displayUrl = activeAttachment
+  const rawDisplayUrl = activeAttachment
     ? resolveAttachmentImageSrc(activeAttachment, driveCache, failedSrcs)
     : '';
+  const displayUrl =
+    isAutoCropped && rawDisplayUrl && croppedMap[rawDisplayUrl]
+      ? croppedMap[rawDisplayUrl]
+      : rawDisplayUrl;
+
+  useEffect(() => {
+    if (!isOpen || !isAutoCropped || !rawDisplayUrl || croppedMap[rawDisplayUrl]) return;
+    if (!rawDisplayUrl.startsWith('data:') && !rawDisplayUrl.includes('supabase.co')) return;
+    let cancelled = false;
+    smartCropImageUrl(rawDisplayUrl, 1600).then((res) => {
+      if (!cancelled && res) {
+        setCroppedMap((prev) => ({ ...prev, [rawDisplayUrl]: res }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isAutoCropped, rawDisplayUrl, croppedMap]);
+
+  if (!isOpen) return null;
   const activeDriveId = activeAttachment?.drive_file_id || (!gallery ? expense?.drive_file_id : '');
   const activeDriveUrl =
     activeAttachment?.drive_file_url || (!gallery ? expense?.drive_file_url : '') || '';
@@ -270,6 +292,19 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
                 title="Rotate 90°"
               >
                 <RotateCw className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAutoCropped((c) => !c)}
+                className={`px-2 py-1.5 rounded-lg border inline-flex items-center gap-1 transition-colors ${
+                  isAutoCropped
+                    ? 'fyn-pill-active text-sky-300'
+                    : 'bg-black border-slate-800 text-slate-300 hover:border-sky-400'
+                }`}
+                title="Toggle automatic margin cropping (original in Drive is untouched)"
+              >
+                <Crop className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{isAutoCropped ? 'Cropped' : 'Original'}</span>
               </button>
               <button
                 type="button"

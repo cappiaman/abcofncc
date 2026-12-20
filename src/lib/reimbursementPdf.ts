@@ -21,6 +21,7 @@ import {
   measureSignatureBox,
   safePdfText,
 } from './pdfLayout';
+import { smartCropCanvas } from './smartCrop';
 import { formatDate } from './utils';
 
 export function getExpenseAttachments(expense: Expense): ReceiptAttachment[] {
@@ -230,7 +231,7 @@ async function normalizeDataUrlToJpeg(
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
 
-        const finalCanvas = autoCrop ? smartCropReceiptCanvas(rawCanvas) : rawCanvas;
+        const finalCanvas = autoCrop ? smartCropCanvas(rawCanvas) : rawCanvas;
         const dataUrl = finalCanvas.toDataURL('image/jpeg', 0.88);
         resolve({ dataUrl, width: finalCanvas.width, height: finalCanvas.height });
       } catch {
