@@ -1,10 +1,10 @@
 // ==============================================================================
-// TOP APPLICATION HEADER (Mobile-first two-row layout + Desktop single-row)
+// TOP APPLICATION HEADER (FYN OLED Black + Blue Glow Notifications & Controls)
 // ==============================================================================
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { Company, DEFAULT_COMPANIES } from '../../types';
+import { AppNotification, Company, DEFAULT_COMPANIES } from '../../types';
 import { NavTab } from './BottomNav';
 import {
   Wallet,
@@ -15,6 +15,9 @@ import {
   ExternalLink,
   ChevronDown,
   Users,
+  Bell,
+  CheckCheck,
+  FileDown,
 } from 'lucide-react';
 
 interface HeaderProps {
@@ -23,6 +26,10 @@ interface HeaderProps {
   onSelectCompany: (id: string) => void;
   pendingApprovalCount?: number;
   onTabChange?: (tab: NavTab) => void;
+  notifications?: AppNotification[];
+  onMarkNotificationRead?: (id: string) => void;
+  onMarkAllNotificationsRead?: () => void;
+  onOpenReimbursementNotification?: (reimbursementId?: string | null) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -31,16 +38,24 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectCompany,
   pendingApprovalCount = 0,
   onTabChange,
+  notifications = [],
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onOpenReimbursementNotification,
 }) => {
-  const { profile, signOut, isAdmin } = useAuth();
+  const { profile, signOut, isAdmin, isSecondaryAdmin } = useAuth();
   const [isSheetMenuOpen, setIsSheetMenuOpen] = useState(false);
+  const [isNotifOpen, setIsNotifOpen] = useState(false);
   const sheetMenuRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
 
-  // Close sheet menu when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (sheetMenuRef.current && !sheetMenuRef.current.contains(event.target as Node)) {
         setIsSheetMenuOpen(false);
+      }
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setIsNotifOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -48,31 +63,33 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   const effectiveCompanies = companies && companies.length > 0 ? companies : DEFAULT_COMPANIES;
-
-  // Active company or first default company
   const currentCompany =
     effectiveCompanies.find((c) => c.id === selectedCompanyId) || effectiveCompanies[0];
   const targetSheetId =
     currentCompany?.google_sheet_id || '1hqdEGXo2GcsJrB49z_DKivLayQUzqq3x8hOzw8tc9Fk';
   const primarySheetUrl = `https://docs.google.com/spreadsheets/d/${targetSheetId}/edit`;
 
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+
+  const roleBadgeLabel = isAdmin ? 'ADMIN' : isSecondaryAdmin ? 'SEC ADMIN' : null;
+
   return (
-    <header className="relative md:sticky md:top-0 z-30 w-full bg-slate-900 border-b border-slate-800 px-3 pb-2.5 safe-area-pt sm:px-6 sm:py-3">
+    <header className="relative md:sticky md:top-0 z-30 w-full bg-slate-900/95 backdrop-blur-xl border-b border-slate-800 px-3 pb-2.5 safe-area-pt sm:px-6 sm:py-3">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4 min-w-0">
         {/* App Title & Logo */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-sky-600 to-cyan-500 text-white flex items-center justify-center shadow-md shadow-sky-600/20 shrink-0">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl fyn-pill-active text-sky-400 flex items-center justify-center shrink-0">
             <Wallet className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-              <span className="font-bold text-white text-sm sm:text-base tracking-tight truncate">
+              <span className="font-extrabold text-white text-sm sm:text-base tracking-tight truncate">
                 ExpenseTracker
               </span>
-              {isAdmin && (
-                <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20 shrink-0">
-                  <Shield className="w-3 h-3" />
-                  ADMIN
+              {roleBadgeLabel && (
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold fyn-pill-active shrink-0">
+                  <Shield className="w-3 h-3 text-sky-400" />
+                  {roleBadgeLabel}
                 </span>
               )}
               {isAdmin && pendingApprovalCount > 0 && onTabChange && (
@@ -92,8 +109,106 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Right Controls: Sheet Button + Desktop Company Selector + Profile/Logout */}
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        {/* Right Controls */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Notification Bell */}
+          <div className="relative" ref={notifRef}>
+            <button
+              type="button"
+              onClick={() => setIsNotifOpen((prev) => !prev)}
+              aria-label="Notifications"
+              title="Notifications"
+              className={`relative p-1.5 sm:p-2 rounded-xl border transition-all ${
+                unreadCount > 0
+                  ? 'fyn-pill-active text-sky-300'
+                  : 'bg-black/80 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
+              }`}
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full fyn-blue-glow-dot text-black font-extrabold text-[9px] flex items-center justify-center">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            {isNotifOpen && (
+              <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] fyn-blue-panel rounded-2xl p-3 z-50 space-y-2">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Bell className="w-3.5 h-3.5 text-sky-400" />
+                    Notifications
+                    {unreadCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] fyn-pill-active">
+                        {unreadCount} new
+                      </span>
+                    )}
+                  </span>
+                  {unreadCount > 0 && onMarkAllNotificationsRead && (
+                    <button
+                      type="button"
+                      onClick={onMarkAllNotificationsRead}
+                      className="text-[11px] text-sky-400 hover:text-sky-300 font-semibold inline-flex items-center gap-1"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" />
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+
+                {notifications.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-5 text-center">
+                    No notifications yet.
+                  </p>
+                ) : (
+                  <div className="max-h-72 overflow-y-auto space-y-2 pr-0.5">
+                    {notifications.slice(0, 12).map((n) => (
+                      <div
+                        key={n.id}
+                        className={`p-2.5 rounded-xl border text-xs transition-colors ${
+                          n.is_read
+                            ? 'bg-black/60 border-slate-800 text-slate-400'
+                            : 'bg-sky-500/10 border-sky-400/40 text-white'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-semibold text-white leading-snug">{n.title}</div>
+                          {!n.is_read && onMarkNotificationRead && (
+                            <button
+                              type="button"
+                              onClick={() => onMarkNotificationRead(n.id)}
+                              className="text-[10px] text-sky-400 hover:underline shrink-0"
+                            >
+                              Mark read
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-300 mt-1 leading-relaxed">{n.message}</p>
+                        <div className="flex items-center justify-between gap-2 mt-2 text-[10px] text-slate-500">
+                          <span>{new Date(n.created_at).toLocaleString('en-IN')}</span>
+                          {n.related_reimbursement_id && onOpenReimbursementNotification && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!n.is_read) onMarkNotificationRead?.(n.id);
+                                setIsNotifOpen(false);
+                                onOpenReimbursementNotification(n.related_reimbursement_id);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg fyn-pill-active text-[10px] font-semibold"
+                            >
+                              <FileDown className="w-3 h-3" />
+                              CA PDF / Slip
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Permanent Google Sheet button with Dropdown */}
           <div className="relative" ref={sheetMenuRef}>
             <div className="flex items-center">
@@ -102,7 +217,7 @@ export const Header: React.FC<HeaderProps> = ({
                 target="_blank"
                 rel="noreferrer"
                 title={`Open ${currentCompany?.name || 'Company'} Google Sheet`}
-                className="inline-flex items-center gap-1 sm:gap-1.5 py-1.5 px-2 sm:px-3 rounded-l-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-500/40 text-white text-[11px] sm:text-xs font-semibold shadow-md shadow-emerald-950/40 transition-all active:scale-95"
+                className="inline-flex items-center gap-1 sm:gap-1.5 py-1.5 px-2 sm:px-3 rounded-l-xl bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-500/40 text-white text-[11px] sm:text-xs font-semibold transition-all active:scale-95"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-100 shrink-0" />
                 <span className="hidden sm:inline">
@@ -114,7 +229,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setIsSheetMenuOpen(!isSheetMenuOpen)}
-                className="py-1.5 px-1.5 rounded-r-xl bg-emerald-700 hover:bg-emerald-600 border-y border-r border-emerald-500/40 text-emerald-100 text-xs font-semibold shadow-md transition-all"
+                className="py-1.5 px-1.5 rounded-r-xl bg-emerald-700 hover:bg-emerald-600 border-y border-r border-emerald-500/40 text-emerald-100 text-xs font-semibold transition-all"
                 title="Choose Google Sheet"
                 aria-label="Choose Google Sheet"
               >
@@ -124,10 +239,9 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
-            {/* Google Sheets Dropdown Menu */}
             {isSheetMenuOpen && (
-              <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] bg-slate-900 border border-slate-800 rounded-xl shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                <div className="px-2 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-800/80 mb-1">
+              <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.5rem)] fyn-blue-panel rounded-xl p-2 z-50">
+                <div className="px-2 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider border-b border-slate-800 mb-1">
                   Live Google Sheets
                 </div>
                 {effectiveCompanies.map((c) => {
@@ -139,7 +253,7 @@ export const Header: React.FC<HeaderProps> = ({
                       target="_blank"
                       rel="noreferrer"
                       onClick={() => setIsSheetMenuOpen(false)}
-                      className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-800/80 text-xs text-slate-200 transition-colors group"
+                      className="flex items-center justify-between p-2 rounded-lg hover:bg-slate-800/60 text-xs text-slate-200 transition-colors group"
                     >
                       <div className="flex items-center gap-2 truncate min-w-0">
                         <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -157,7 +271,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Desktop Company Selector */}
           <div className="relative hidden sm:block">
-            <div className="flex items-center gap-1.5 bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-200">
+            <div className="flex items-center gap-1.5 bg-black border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-200">
               <Building2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               <select
                 aria-label="Filter expenses by company"
@@ -178,10 +292,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Profile & Logout */}
-          <div className="flex items-center gap-2 border-l border-slate-800/80 pl-2 sm:pl-3">
+          <div className="flex items-center gap-2 border-l border-slate-800 pl-2 sm:pl-3">
             <div className="text-right hidden md:block">
-              <div className="text-xs font-medium text-white truncate max-w-[130px]">
-                {profile?.full_name || 'Admin'}
+              <div className="text-xs font-semibold text-white truncate max-w-[130px]">
+                {profile?.full_name || 'Member'}
               </div>
               <div className="text-[10px] text-slate-400 truncate max-w-[130px]">
                 {profile?.email}
@@ -192,7 +306,7 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={signOut}
               title="Sign Out"
               aria-label="Sign Out"
-              className="p-1.5 sm:p-2 text-slate-400 hover:text-rose-400 hover:bg-slate-800/80 rounded-xl transition-colors"
+              className="p-1.5 sm:p-2 text-slate-400 hover:text-rose-400 hover:bg-slate-800/70 rounded-xl transition-colors"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -200,9 +314,9 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </div>
 
-      {/* Mobile Secondary Row: Full-Width Company Selector + Admin/Pending Pill */}
-      <div className="sm:hidden mt-2 pt-2 border-t border-slate-800/60 flex items-center gap-2 min-w-0">
-        <div className="flex-1 min-w-0 flex items-center gap-1.5 bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-200">
+      {/* Mobile Secondary Row */}
+      <div className="sm:hidden mt-2 pt-2 border-t border-slate-800/80 flex items-center gap-2 min-w-0">
+        <div className="flex-1 min-w-0 flex items-center gap-1.5 bg-black border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-200">
           <Building2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <select
             aria-label="Filter expenses by company"
@@ -221,10 +335,10 @@ export const Header: React.FC<HeaderProps> = ({
           </select>
         </div>
 
-        {isAdmin && (
-          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20 shrink-0">
-            <Shield className="w-3 h-3" />
-            ADMIN
+        {roleBadgeLabel && (
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold fyn-pill-active shrink-0">
+            <Shield className="w-3 h-3 text-sky-400" />
+            {roleBadgeLabel}
           </span>
         )}
 

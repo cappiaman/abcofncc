@@ -68,31 +68,31 @@ export const AuthScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip flex items-center justify-center p-3 sm:p-4 safe-area-pt bg-gradient-to-br from-slate-950 via-slate-900 to-sky-950">
-      <div className="w-full max-w-md bg-slate-900/95 border border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-8 overflow-hidden">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex items-center justify-center p-3 sm:p-4 safe-area-pt bg-black relative">
+      <div className="w-full max-w-md fyn-blue-panel rounded-2xl p-5 sm:p-8 overflow-hidden relative z-10">
         {/* App Branding */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-sky-400 mb-4 shadow-inner">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl fyn-pill-active text-sky-400 mb-4">
             <Wallet className="w-7 h-7" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">ExpenseTracker</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight text-white">ExpenseTracker</h1>
           <p className="text-sm text-slate-400 mt-1">
-            Multi-Company Daily & Personal Expenses with AI Vision
+            Multi-Company Daily &amp; Personal Expenses with AI Vision
           </p>
         </div>
 
         {/* Auth Mode Toggle */}
-        <div className="grid grid-cols-2 p-1 bg-slate-950/60 rounded-xl mb-6 border border-slate-800/80">
+        <div className="grid grid-cols-2 p-1 bg-black/80 rounded-xl mb-6 border border-slate-800">
           <button
             type="button"
             onClick={() => {
               setIsSignUp(false);
               setErrorMessage(null);
             }}
-            className={`py-2 text-sm font-medium rounded-lg transition-all ${
+            className={`py-2 text-sm font-semibold rounded-lg transition-all ${
               !isSignUp
-                ? 'bg-sky-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'fyn-pill-active text-white'
+                : 'text-slate-400 hover:text-white'
             }`}
           >
             Sign In
@@ -103,10 +103,10 @@ export const AuthScreen: React.FC = () => {
               setIsSignUp(true);
               setErrorMessage(null);
             }}
-            className={`py-2 text-sm font-medium rounded-lg transition-all ${
+            className={`py-2 text-sm font-semibold rounded-lg transition-all ${
               isSignUp
-                ? 'bg-sky-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'fyn-pill-active text-white'
+                : 'text-slate-400 hover:text-white'
             }`}
           >
             Sign Up
@@ -201,7 +201,7 @@ export const AuthScreen: React.FC = () => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full mt-2 py-3 px-4 bg-sky-600 hover:bg-sky-500 active:scale-[0.99] text-white font-medium rounded-xl shadow-lg shadow-sky-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full mt-2 py-3 px-4 fyn-btn-primary active:scale-[0.99] text-white font-semibold rounded-xl transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {loading ? (
               <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />

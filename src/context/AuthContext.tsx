@@ -13,6 +13,8 @@ interface AuthContextType {
   profile: Profile | null;
   isLoading: boolean;
   isAdmin: boolean;
+  isSecondaryAdmin: boolean;
+  canManageReimbursements: boolean;
   isApproved: boolean;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -122,8 +124,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setProfile(null);
   };
 
-  const isApproved = Boolean(user && profile?.status !== 'pending' && profile?.status !== 'rejected' && profile?.status !== 'deactivated');
-  const isAdmin = Boolean(isApproved && (profile?.role === 'admin' || !profile?.role || profile?.role === 'member'));
+  const isApproved = Boolean(
+    user &&
+      profile?.status !== 'pending' &&
+      profile?.status !== 'rejected' &&
+      profile?.status !== 'deactivated'
+  );
+  const isAdmin = Boolean(isApproved && (profile?.role === 'admin' || !profile?.role));
+  const isSecondaryAdmin = Boolean(isApproved && profile?.role === 'secondary_admin');
+  const canManageReimbursements = isAdmin || isSecondaryAdmin;
 
   return (
     <AuthContext.Provider
@@ -133,6 +142,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         profile,
         isLoading,
         isAdmin,
+        isSecondaryAdmin,
+        canManageReimbursements,
         isApproved,
         signOut,
         refreshProfile,

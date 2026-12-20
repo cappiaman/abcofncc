@@ -132,3 +132,50 @@ export async function triggerExpenseDeleteSync(receiptCode: string, companyId: s
     company_id: companyId,
   });
 }
+
+/**
+ * Generate unique reimbursement voucher code: RMB-{COMPANY_CODE}-{YYYYMMDD}-{SEQUENCE}
+ */
+export async function getNextReimbursementCode(
+  companyCode: string,
+  paymentDate: string
+): Promise<string> {
+  try {
+    const { data, error } = await supabase.rpc('generate_reimbursement_code', {
+      p_company_code: companyCode,
+      p_payment_date: paymentDate,
+    });
+    if (error || !data) {
+      return `RMB-${generateFallbackReceiptCode(companyCode, paymentDate)}`;
+    }
+    return data as string;
+  } catch {
+    return `RMB-${generateFallbackReceiptCode(companyCode, paymentDate)}`;
+  }
+}
+
+/**
+ * Upload reimbursement payout slip to company Google Drive and clean temporary storage
+ */
+export async function triggerReimbursementSlipArchive(reimbursementId: string) {
+  return invokeSyncExpense({
+    action: 'archive_reimbursement_slip',
+    reimbursement_id: reimbursementId,
+  });
+}
+
+/**
+ * Fetch base64 image data URLs for Google Drive file IDs via server-side Service Account proxy
+ */
+export async function fetchDriveImagesBase64(
+  fileIds: string[]
+): Promise<Record<string, string>> {
+  const res = await invokeSyncExpense({
+    action: 'fetch_drive_images',
+    file_ids: fileIds,
+  });
+  if (res.success && res.data?.images) {
+    return res.data.images as Record<string, string>;
+  }
+  return {};
+}

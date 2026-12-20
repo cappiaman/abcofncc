@@ -470,6 +470,11 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                     <span className="px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-300 border border-slate-700/60">
                       {exp.paid_from}
                     </span>
+                    {exp.reimbursement_status === 'reimbursed' && (
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                        Reimbursed
+                      </span>
+                    )}
                     {linkedProjects.map((proj) => (
                       <span
                         key={proj.id}
@@ -616,7 +621,12 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
                           {exp.payment_type}
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap text-slate-400">
-                          {exp.paid_from}
+                          <div>{exp.paid_from}</div>
+                          {exp.reimbursement_status === 'reimbursed' && (
+                            <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold">
+                              Reimbursed
+                            </span>
+                          )}
                         </td>
                         <td className="py-3 px-4 max-w-xs">
                           <div className="font-medium text-white truncate">{exp.description}</div>

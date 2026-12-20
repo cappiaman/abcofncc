@@ -14,20 +14,24 @@ import { ExpenseLogger } from './components/Expenses/ExpenseLogger';
 import { ExpenseList } from './components/Expenses/ExpenseList';
 import { ProjectManager } from './components/Projects/ProjectManager';
 import { SummaryDashboard } from './components/Summary/SummaryDashboard';
+import { ReimbursementPanel } from './components/Reimbursements/ReimbursementPanel';
 import { AdminPanel } from './components/Admin/AdminPanel';
 import {
+  AppNotification,
   Company,
   Expense,
   Project,
+  Reimbursement,
   ExpenseCategoryConfig,
   DEFAULT_COMPANIES,
   DEFAULT_EXPENSE_CATEGORIES,
 } from './types';
+import { generateReimbursementPdf } from './lib/reimbursementPdf';
 import { supabase, isConfigured } from './lib/supabase';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 
 const MainContent: React.FC = () => {
-  const { user, profile, isLoading, isAdmin, isApproved } = useAuth();
+  const { user, profile, isLoading, isAdmin, canManageReimbursements } = useAuth();
 
   const [activeTab, setActiveTab] = useState<NavTab>('log');
 
@@ -39,6 +43,8 @@ const MainContent: React.FC = () => {
   const [categories, setCategories] = useState<ExpenseCategoryConfig[]>(DEFAULT_EXPENSE_CATEGORIES);
   const [projects, setProjects] = useState<Project[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [reimbursements, setReimbursements] = useState<Reimbursement[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [pendingApprovalCount, setPendingApprovalCount] = useState<number>(0);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
 
@@ -142,12 +148,85 @@ const MainContent: React.FC = () => {
     }
   }, []);
 
+  // Load Reimbursements
+  const loadReimbursements = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('reimbursements')
+        .select('*, company:companies(*)')
+        .order('created_at', { ascending: false });
+
+      if (!error && data) {
+        setReimbursements(data as Reimbursement[]);
+      }
+    } catch (err) {
+      console.warn('Error fetching reimbursements:', err);
+    }
+  }, []);
+
+  // Load Notifications for signed-in user
+  const loadNotifications = useCallback(async () => {
+    if (!user?.id) return;
+    try {
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('recipient_user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(30);
+
+      if (!error && data) {
+        setNotifications(data as AppNotification[]);
+      }
+    } catch (err) {
+      console.warn('Error fetching notifications:', err);
+    }
+  }, [user?.id]);
+
+  const handleMarkNotificationRead = async (notificationId: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n))
+    );
+    await supabase.from('notifications').update({ is_read: true }).eq('id', notificationId);
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    if (!user?.id) return;
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('recipient_user_id', user.id)
+      .eq('is_read', false);
+  };
+
+  const handleOpenReimbursementNotification = async (reimbursementId?: string | null) => {
+    if (!reimbursementId) return;
+    const match = reimbursements.find((r) => r.id === reimbursementId);
+    if (match) {
+      const rmbIdSet = new Set(match.expense_ids || []);
+      const linkedExpenses = expenses.filter(
+        (e) => e.reimbursement_id === match.id || rmbIdSet.has(e.id)
+      );
+      const comp = companies.find((c) => c.id === match.company_id) || companies[0];
+      await generateReimbursementPdf({
+        reimbursement: match,
+        expenses: linkedExpenses,
+        company: comp,
+      });
+    } else if (canManageReimbursements) {
+      setActiveTab('reimbursements');
+    }
+  };
+
   useEffect(() => {
     if (user) {
       loadCompanies();
       loadCategories();
       loadProjects();
       loadExpenses();
+      loadReimbursements();
+      loadNotifications();
       loadPendingApprovals();
 
       // Listen for realtime expense changes
@@ -186,13 +265,53 @@ const MainContent: React.FC = () => {
         )
         .subscribe();
 
+      // Listen for realtime reimbursements & user notifications
+      const reimbursementsChannel = supabase
+        .channel('reimbursements-watch')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'reimbursements' },
+          () => {
+            loadReimbursements();
+            loadExpenses();
+          }
+        )
+        .subscribe();
+
+      const notificationsChannel = supabase
+        .channel(`notifications-${user.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'notifications',
+            filter: `recipient_user_id=eq.${user.id}`,
+          },
+          () => {
+            loadNotifications();
+          }
+        )
+        .subscribe();
+
       return () => {
         supabase.removeChannel(channel);
         supabase.removeChannel(categoriesChannel);
         supabase.removeChannel(profilesChannel);
+        supabase.removeChannel(reimbursementsChannel);
+        supabase.removeChannel(notificationsChannel);
       };
     }
-  }, [user, loadCompanies, loadCategories, loadProjects, loadExpenses, loadPendingApprovals]);
+  }, [
+    user,
+    loadCompanies,
+    loadCategories,
+    loadProjects,
+    loadExpenses,
+    loadReimbursements,
+    loadNotifications,
+    loadPendingApprovals,
+  ]);
 
   // Loading Screen
   if (isLoading) {
@@ -227,6 +346,10 @@ const MainContent: React.FC = () => {
       activeTab={activeTab}
       onTabChange={setActiveTab}
       pendingApprovalCount={pendingApprovalCount}
+      notifications={notifications}
+      onMarkNotificationRead={handleMarkNotificationRead}
+      onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+      onOpenReimbursementNotification={handleOpenReimbursementNotification}
     >
       {activeTab === 'log' && (
         <ExpenseLogger
@@ -254,6 +377,20 @@ const MainContent: React.FC = () => {
         />
       )}
 
+      {activeTab === 'reimbursements' && canManageReimbursements && (
+        <ReimbursementPanel
+          expenses={expenses}
+          companies={companies}
+          reimbursements={reimbursements}
+          onRefresh={() => {
+            loadExpenses();
+            loadReimbursements();
+            loadNotifications();
+          }}
+          selectedCompanyId={selectedCompanyId}
+        />
+      )}
+
       {activeTab === 'projects' && (
         <ProjectManager
           projects={projects}
@@ -269,6 +406,8 @@ const MainContent: React.FC = () => {
           expenses={expenses}
           companies={companies}
           selectedCompanyId={selectedCompanyId}
+          canManageReimbursements={canManageReimbursements}
+          onOpenReimbursements={() => setActiveTab('reimbursements')}
         />
       )}
 

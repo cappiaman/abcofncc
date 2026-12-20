@@ -24,12 +24,16 @@ interface SummaryDashboardProps {
   expenses: Expense[];
   companies: Company[];
   selectedCompanyId?: string;
+  canManageReimbursements?: boolean;
+  onOpenReimbursements?: () => void;
 }
 
 export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
   expenses,
   companies,
   selectedCompanyId,
+  canManageReimbursements = false,
+  onOpenReimbursements,
 }) => {
   // Period filter: 'this-month' | 'last-month' | 'all' | 'custom'
   const [period, setPeriod] = useState<'this-month' | 'last-month' | 'all' | 'custom'>('this-month');
@@ -122,7 +126,9 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
       map[uId].count += 1;
 
       if (exp.paid_from === 'Personal Account' || exp.paid_from === 'Personal Cash') {
-        map[uId].personalTotal += amt;
+        if (exp.reimbursement_status !== 'reimbursed') {
+          map[uId].personalTotal += amt;
+        }
       } else {
         map[uId].companyPaidTotal += amt;
       }
@@ -338,8 +344,17 @@ export const SummaryDashboard: React.FC<SummaryDashboardProps> = ({
           <div className="text-2xl sm:text-3xl font-extrabold text-amber-400 font-mono">
             {formatINR(totalOwedReimbursements)}
           </div>
-          <div className="text-xs text-slate-400 mt-1">
-            Paid from personal UPI / accounts & cash
+          <div className="text-xs text-slate-400 mt-1 flex items-center justify-between gap-2">
+            <span>Unsettled personal UPI / cash</span>
+            {canManageReimbursements && onOpenReimbursements && (
+              <button
+                type="button"
+                onClick={onOpenReimbursements}
+                className="text-sky-400 hover:text-sky-300 font-semibold underline shrink-0"
+              >
+                Settle →
+              </button>
+            )}
           </div>
         </div>
 

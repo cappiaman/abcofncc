@@ -2,7 +2,7 @@
 // APPLICATION TYPE DEFINITIONS
 // ==============================================================================
 
-export type UserRole = 'admin' | 'member';
+export type UserRole = 'admin' | 'secondary_admin' | 'member';
 export type UserStatus = 'pending' | 'approved' | 'rejected' | 'deactivated';
 
 export interface Profile {
@@ -169,6 +169,8 @@ export interface Expense {
   drive_file_id?: string;
   drive_file_url?: string;
   receipt_attachments?: ReceiptAttachment[];
+  reimbursement_id?: string | null;
+  reimbursement_status?: 'unpaid' | 'reimbursed';
   sync_status: SyncStatus;
   sync_error?: string | null;
   created_at: string;
@@ -230,4 +232,49 @@ export interface ExpenseFilter {
   paid_from?: string;
   search?: string;
   sync_status?: string;
+}
+
+export type RecipientCategoryLabel =
+  | 'Team Member'
+  | 'Partner'
+  | 'Worker / Labor'
+  | 'Client'
+  | 'Vendor';
+
+export interface Reimbursement {
+  id: string;
+  voucher_code: string;
+  company_id: string;
+  recipient_user_id?: string | null;
+  recipient_name: string;
+  recipient_role_label: string;
+  recipient_email?: string;
+  approved_by_user_id: string;
+  approved_by_name: string;
+  total_amount: number;
+  expense_count: number;
+  expense_ids: string[];
+  payment_date: string;
+  payment_method: string;
+  paid_from: string;
+  payment_reference: string;
+  notes: string;
+  payment_slip_path?: string;
+  payment_slip_drive_id?: string;
+  payment_slip_drive_url?: string;
+  status: 'approved' | 'cancelled';
+  created_at: string;
+  updated_at: string;
+  company?: Company;
+}
+
+export interface AppNotification {
+  id: string;
+  recipient_user_id: string;
+  title: string;
+  message: string;
+  type: string;
+  related_reimbursement_id?: string | null;
+  is_read: boolean;
+  created_at: string;
 }

@@ -133,7 +133,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleUpdateUserStatus = async (
     targetUserId: string,
     newStatus: 'approved' | 'rejected' | 'deactivated',
-    newRole?: 'admin' | 'member'
+    newRole?: 'admin' | 'secondary_admin' | 'member'
   ) => {
     setUserActionMsg(null);
     try {
@@ -724,11 +724,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase shrink-0 ${
                         p.role === 'admin'
-                          ? 'bg-sky-500/10 text-sky-400 border border-sky-500/20'
+                          ? 'fyn-pill-active text-sky-300'
+                          : p.role === 'secondary_admin'
+                          ? 'bg-sky-500/15 text-sky-300 border border-sky-400/40'
                           : 'bg-slate-800 text-slate-300'
                       }`}
                     >
-                      {p.role}
+                      {p.role === 'secondary_admin' ? 'Secondary Admin' : p.role}
                     </span>
                   </div>
 
@@ -767,13 +769,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             </button>
                           </>
                         )}
-                        {p.status === 'approved' && p.role !== 'admin' && (
-                          <button
-                            onClick={() => handleUpdateUserStatus(p.id, 'approved', 'admin')}
-                            className="py-1 px-2 rounded-lg bg-slate-800 text-sky-400 text-[11px]"
+                        {p.status === 'approved' && (
+                          <select
+                            aria-label={`Change role for ${p.full_name}`}
+                            value={p.role}
+                            onChange={(e) =>
+                              handleUpdateUserStatus(
+                                p.id,
+                                'approved',
+                                e.target.value as 'admin' | 'secondary_admin' | 'member'
+                              )
+                            }
+                            className="py-1 px-2 rounded-lg bg-slate-950 border border-slate-700 text-sky-300 text-[11px] font-medium"
                           >
-                            Make Admin
-                          </button>
+                            <option value="member">Member</option>
+                            <option value="secondary_admin">Secondary Admin</option>
+                            <option value="admin">Primary Admin</option>
+                          </select>
                         )}
                         {p.status === 'approved' && (
                           <button
@@ -829,11 +841,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
                             p.role === 'admin'
-                              ? 'bg-sky-500/10 text-sky-400 border border-sky-500/20'
+                              ? 'fyn-pill-active text-sky-300'
+                              : p.role === 'secondary_admin'
+                              ? 'bg-sky-500/15 text-sky-300 border border-sky-400/40'
                               : 'bg-slate-800 text-slate-300'
                           }`}
                         >
-                          {p.role}
+                          {p.role === 'secondary_admin' ? 'Secondary Admin' : p.role}
                         </span>
                       </td>
                       <td className="py-3 px-3">
@@ -872,16 +886,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               </div>
                             )}
 
-                            {p.status === 'approved' && p.role !== 'admin' && (
-                              <button
-                                onClick={() =>
-                                  handleUpdateUserStatus(p.id, 'approved', 'admin')
+                            {p.status === 'approved' && (
+                              <select
+                                aria-label={`Change role for ${p.full_name}`}
+                                value={p.role}
+                                onChange={(e) =>
+                                  handleUpdateUserStatus(
+                                    p.id,
+                                    'approved',
+                                    e.target.value as 'admin' | 'secondary_admin' | 'member'
+                                  )
                                 }
-                                className="py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-400 text-[11px] transition-colors"
-                                title="Promote to Admin"
+                                className="py-1 px-2 rounded-lg bg-slate-950 border border-slate-700 hover:border-sky-400 text-sky-300 text-[11px] font-medium transition-colors"
                               >
-                                Make Admin
-                              </button>
+                                <option value="member">Member</option>
+                                <option value="secondary_admin">Secondary Admin</option>
+                                <option value="admin">Primary Admin</option>
+                              </select>
                             )}
 
                             {p.status === 'approved' && (

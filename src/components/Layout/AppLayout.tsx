@@ -8,7 +8,7 @@ import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { BottomNav, NavTab } from './BottomNav';
 import { InstallAppPrompt } from './InstallAppPrompt';
-import { Company } from '../../types';
+import { AppNotification, Company } from '../../types';
 
 interface AppLayoutProps {
   companies: Company[];
@@ -17,6 +17,10 @@ interface AppLayoutProps {
   activeTab: NavTab;
   onTabChange: (tab: NavTab) => void;
   pendingApprovalCount?: number;
+  notifications?: AppNotification[];
+  onMarkNotificationRead?: (id: string) => void;
+  onMarkAllNotificationsRead?: () => void;
+  onOpenReimbursementNotification?: (reimbursementId?: string | null) => void;
   children: React.ReactNode;
 }
 
@@ -27,12 +31,16 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   activeTab,
   onTabChange,
   pendingApprovalCount = 0,
+  notifications = [],
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onOpenReimbursementNotification,
   children,
 }) => {
   const { isAdmin } = useAuth();
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-950 text-slate-100 flex flex-col">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-transparent text-white flex flex-col">
       {/* Top Header */}
       <Header
         companies={companies}
@@ -40,6 +48,10 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         onSelectCompany={onSelectCompany}
         pendingApprovalCount={pendingApprovalCount}
         onTabChange={onTabChange}
+        notifications={notifications}
+        onMarkNotificationRead={onMarkNotificationRead}
+        onMarkAllNotificationsRead={onMarkAllNotificationsRead}
+        onOpenReimbursementNotification={onOpenReimbursementNotification}
       />
 
       {/* Android / PWA 1-Tap App Install Banner */}

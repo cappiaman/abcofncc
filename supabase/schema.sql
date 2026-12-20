@@ -20,7 +20,7 @@ create table if not exists public.profiles (
     id uuid primary key references auth.users(id) on delete cascade,
     full_name text not null,
     email text not null,
-    role text not null check (role in ('admin', 'member')) default 'member',
+    role text not null check (role in ('admin', 'secondary_admin', 'member')) default 'member',
     status text not null check (status in ('pending', 'approved', 'rejected', 'deactivated')) default 'pending',
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
@@ -311,6 +311,18 @@ as $$
     );
 $$;
 
+create or replace function public.is_secondary_or_admin()
+returns boolean
+language sql
+stable
+security definer
+as $$
+    select exists (
+        select 1 from public.profiles
+        where id = auth.uid() and status = 'approved' and role in ('admin', 'secondary_admin')
+    );
+$$;
+
 -- ------------------------------------------------------------------------------
 -- 7. ROW LEVEL SECURITY (RLS) POLICIES
 -- ------------------------------------------------------------------------------
@@ -426,7 +438,7 @@ create policy "Users can update own expenses and admins can update all"
     on public.expenses
     for update
     using (
-        public.is_admin() or (public.is_approved() and auth.uid() = user_id)
+        public.is_secondary_or_admin() or (public.is_approved() and auth.uid() = user_id)
     );
 
 -- 4. Users can delete own expenses; Admins can delete any expense

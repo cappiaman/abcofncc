@@ -221,6 +221,48 @@ async function deleteSheetRowsByReceiptCode(
   return matchingIndices.length;
 }
 
+const DEFAULT_DRIVE_WEB_APP_URL =
+  "https://script.google.com/macros/s/AKfycbwkjxvkrV0C1CUQZtTOFP4I0Fm5Ix1g9Pl8E7iag4EmolZpujsmgrtmViJhkBAPbTCJBg/exec";
+
+async function uploadStorageFileToDrive(
+  supabase: any,
+  storagePath: string,
+  folderId: string,
+  targetFileName: string,
+  driveWebAppUrl: string
+): Promise<{ fileId: string; url: string }> {
+  const { data: fileData, error: downloadErr } = await supabase.storage
+    .from("receipts")
+    .download(storagePath);
+
+  if (downloadErr || !fileData) {
+    throw new Error(`Storage download failed: ${downloadErr?.message || "Empty file"}`);
+  }
+
+  const fileBytes = new Uint8Array(await fileData.arrayBuffer());
+  const base64Data = uint8ArrayToBase64(fileBytes);
+
+  const appRes = await fetch(driveWebAppUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      folderId,
+      fileName: targetFileName,
+      base64: base64Data,
+      mimeType: fileData.type || "image/jpeg",
+    }),
+  });
+
+  if (!appRes.ok) {
+    throw new Error(`Web App HTTP error: ${await appRes.text()}`);
+  }
+  const result = await appRes.json();
+  if (!result.success || !result.url) {
+    throw new Error(result.error || "Web App upload error");
+  }
+  return { fileId: result.fileId || "", url: result.url };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -248,9 +290,100 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json();
-    const { action, expense_id, old_company_id, receipt_code, company_id } = body;
+    const { action, expense_id, old_company_id, receipt_code, company_id, reimbursement_id, file_ids } = body;
     parsedExpenseId = expense_id;
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    const driveWebAppUrl = Deno.env.get("GOOGLE_DRIVE_WEB_APP_URL") || DEFAULT_DRIVE_WEB_APP_URL;
+
+    if (action === "fetch_drive_images") {
+      const ids: string[] = Array.isArray(file_ids)
+        ? Array.from(new Set(file_ids.map((id: unknown) => String(id || "").trim()).filter(Boolean)))
+        : [];
+      if (ids.length === 0) {
+        return new Response(JSON.stringify({ success: true, images: {} }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const accessToken = await getGoogleAccessToken(serviceAccount);
+      const images: Record<string, string> = {};
+      await Promise.all(
+        ids.slice(0, 40).map(async (fid) => {
+          try {
+            const mediaRes = await fetch(
+              `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fid)}?alt=media`,
+              { headers: { Authorization: `Bearer ${accessToken}` } }
+            );
+            if (!mediaRes.ok) return;
+            const mime = mediaRes.headers.get("content-type") || "image/jpeg";
+            if (!mime.startsWith("image/")) return;
+            const bytes = new Uint8Array(await mediaRes.arrayBuffer());
+            images[fid] = `data:${mime};base64,${uint8ArrayToBase64(bytes)}`;
+          } catch (err) {
+            console.warn(`Failed fetching Drive image ${fid}:`, err);
+          }
+        })
+      );
+
+      return new Response(JSON.stringify({ success: true, images }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (action === "archive_reimbursement_slip") {
+      if (!reimbursement_id) {
+        return new Response(JSON.stringify({ error: "Missing 'reimbursement_id' parameter." }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const { data: rmb, error: rmbErr } = await supabase
+        .from("reimbursements")
+        .select("*, company:companies(google_drive_folder_id)")
+        .eq("id", reimbursement_id)
+        .single();
+
+      if (rmbErr || !rmb) {
+        throw new Error(`Reimbursement not found: ${rmbErr?.message || "Unknown ID"}`);
+      }
+
+      if (rmb.payment_slip_path && !rmb.payment_slip_drive_id && rmb.company?.google_drive_folder_id) {
+        const ext = rmb.payment_slip_path.split(".").pop() || "jpg";
+        const fileName = `${rmb.voucher_code}_SLIP.${ext}`;
+        const uploaded = await uploadStorageFileToDrive(
+          supabase,
+          rmb.payment_slip_path,
+          rmb.company.google_drive_folder_id,
+          fileName,
+          driveWebAppUrl
+        );
+        await supabase
+          .from("reimbursements")
+          .update({
+            payment_slip_drive_id: uploaded.fileId,
+            payment_slip_drive_url: uploaded.url,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", reimbursement_id);
+        try {
+          await supabase.storage.from("receipts").remove([rmb.payment_slip_path]);
+        } catch (cleanErr) {
+          console.warn("Reimbursement slip storage cleanup note:", cleanErr);
+        }
+        return new Response(
+          JSON.stringify({ success: true, drive_file_id: uploaded.fileId, drive_file_url: uploaded.url }),
+          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        );
+      }
+
+      return new Response(JSON.stringify({ success: true, skipped: true }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     if (action === "delete") {
       if (!receipt_code || !company_id) {
@@ -349,55 +482,21 @@ Deno.serve(async (req: Request) => {
       }
 
       try {
-        const { data: fileData, error: downloadErr } = await supabase.storage
-          .from("receipts")
-          .download(att.path);
-
-        if (downloadErr) {
-          console.error(`Storage download error (${att.path}):`, downloadErr);
-          driveUploadError = `Storage download failed: ${downloadErr.message}`;
-          continue;
-        }
-
-        if (fileData) {
-          const extension = att.path.split(".").pop() || "jpg";
-          const suffix = rawAttachments.length > 1 ? `_${idx + 1}` : "";
-          const targetFileName = `${expense.receipt_code}${suffix}.${extension}`;
-
-          const fileBytes = new Uint8Array(await fileData.arrayBuffer());
-          const base64Data = uint8ArrayToBase64(fileBytes);
-
-          const uploadPayload = {
-            folderId: company.google_drive_folder_id,
-            fileName: targetFileName,
-            base64: base64Data,
-            mimeType: fileData.type || "image/jpeg",
-          };
-
-          const appRes = await fetch(GOOGLE_DRIVE_WEB_APP_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(uploadPayload),
-          });
-
-          if (appRes.ok) {
-            const result = await appRes.json();
-            if (result.success && result.url) {
-              att.drive_file_id = result.fileId || "";
-              att.drive_file_url = result.url;
-              att.name = targetFileName;
-              pathsToClean.push(att.path);
-              console.log(`Successfully uploaded ${targetFileName} to Google Drive:`, result.url);
-            } else {
-              driveUploadError = result.error || "Web App upload error";
-              console.error("Web App Drive upload failed:", driveUploadError);
-            }
-          } else {
-            const errTxt = await appRes.text();
-            driveUploadError = `Web App HTTP error: ${errTxt}`;
-            console.error(driveUploadError);
-          }
-        }
+        const extension = att.path.split(".").pop() || "jpg";
+        const suffix = rawAttachments.length > 1 ? `_${idx + 1}` : "";
+        const targetFileName = `${expense.receipt_code}${suffix}.${extension}`;
+        const uploaded = await uploadStorageFileToDrive(
+          supabase,
+          att.path,
+          company.google_drive_folder_id,
+          targetFileName,
+          driveWebAppUrl
+        );
+        att.drive_file_id = uploaded.fileId;
+        att.drive_file_url = uploaded.url;
+        att.name = targetFileName;
+        pathsToClean.push(att.path);
+        console.log(`Successfully uploaded ${targetFileName} to Google Drive:`, uploaded.url);
       } catch (uploadError: any) {
         console.error(`Error during Drive upload for ${att.path}:`, uploadError);
         driveUploadError = uploadError?.message || String(uploadError);
