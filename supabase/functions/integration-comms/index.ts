@@ -710,6 +710,57 @@ Deno.serve(async (req: Request) => {
           );
         }
 
+        const filenameStr = String(body.filename || "Reimbursement_Voucher.pdf");
+        const templateName = typeof body.templateName === "string" ? body.templateName.trim() : "";
+        const templateParams = Array.isArray(body.templateParams)
+          ? body.templateParams.map((p: unknown) => String(p ?? "-"))
+          : [];
+
+        let msgPayload: Record<string, unknown>;
+        if (templateName) {
+          msgPayload = {
+            messaging_product: "whatsapp",
+            recipient_type: "individual",
+            to: toPhone,
+            type: "template",
+            template: {
+              name: templateName,
+              language: { code: "en_US" },
+              components: [
+                {
+                  type: "header",
+                  parameters: [
+                    {
+                      type: "document",
+                      document: { id: mediaData.id, filename: filenameStr },
+                    },
+                  ],
+                },
+                ...(templateParams.length > 0
+                  ? [
+                      {
+                        type: "body",
+                        parameters: templateParams.map((text) => ({ type: "text", text })),
+                      },
+                    ]
+                  : []),
+              ],
+            },
+          };
+        } else {
+          msgPayload = {
+            messaging_product: "whatsapp",
+            recipient_type: "individual",
+            to: toPhone,
+            type: "document",
+            document: {
+              id: mediaData.id,
+              filename: filenameStr,
+              caption: String(body.caption || body.messageText || "").slice(0, 1024),
+            },
+          };
+        }
+
         const msgResp = await fetch(
           `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`,
           {
@@ -718,17 +769,7 @@ Deno.serve(async (req: Request) => {
               Authorization: `Bearer ${waToken}`,
               "Content-Type": "application/json",
             },
-            body: JSON.stringify({
-              messaging_product: "whatsapp",
-              recipient_type: "individual",
-              to: toPhone,
-              type: "document",
-              document: {
-                id: mediaData.id,
-                filename: String(body.filename || "Reimbursement_Voucher.pdf"),
-                caption: String(body.caption || body.messageText || "").slice(0, 1024),
-              },
-            }),
+            body: JSON.stringify(msgPayload),
           }
         );
         const msgData = await msgResp.json();
@@ -750,9 +791,50 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      // Test ping: use Meta's pre-approved `hello_world` template so it delivers
-      // even before the recipient sends a message (outside the 24h service window).
+      // Test ping: try custom production UTILITY template (`expense_alert_update`) first,
+      // then fall back to `hello_world` (Public Test Numbers only) and finally free-form text.
       if (action === "test_whatsapp") {
+        const alertResp = await fetch(
+          `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${waToken}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              messaging_product: "whatsapp",
+              to: toPhone,
+              type: "template",
+              template: {
+                name: "expense_alert_update",
+                language: { code: "en_US" },
+                components: [
+                  {
+                    type: "body",
+                    parameters: [
+                      { type: "text", text: profile.full_name || "Team Member" },
+                      { type: "text", text: "ABC of NCC" },
+                      { type: "text", text: "WhatsApp Cloud API Test" },
+                      { type: "text", text: "Live production connection verified!" },
+                    ],
+                  },
+                ],
+              },
+            }),
+          }
+        );
+        const alertData = await alertResp.json();
+        if (alertResp.ok) {
+          return jsonResponse({
+            ok: true,
+            message_id: alertData?.messages?.[0]?.id || "",
+            message_status: alertData?.messages?.[0]?.message_status || "accepted",
+            to: toPhone,
+            mode: "template_expense_alert_update",
+          });
+        }
+
         const tplResp = await fetch(
           `https://graph.facebook.com/v21.0/${phoneNumberId}/messages`,
           {
@@ -782,8 +864,11 @@ Deno.serve(async (req: Request) => {
             mode: "template_hello_world",
           });
         }
-        // If hello_world template isn't available on this WABA, fall through to text send
-        console.warn("hello_world template fallback to text:", tplData?.error?.message);
+        console.warn(
+          "Template test fallback to text:",
+          alertData?.error?.message,
+          tplData?.error?.message
+        );
       }
 
       // Text-only message (requires 24h customer service window)
