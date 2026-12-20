@@ -192,20 +192,33 @@ Deno.serve(async (req: Request) => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
     const authHeader = req.headers.get("Authorization") || "";
-    const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
-    });
-    const serviceClient = createClient(supabaseUrl, serviceKey);
+    const jwt = authHeader.replace(/^Bearer\s+/i, "").trim();
+    if (!jwt) {
+      return jsonResponse({ error: "Unauthorized: missing session token. Please sign in again." }, 401);
+    }
 
-    const { data: userData, error: userErr } = await userClient.auth.getUser();
-    if (userErr || !userData?.user) {
-      return jsonResponse({ error: "Unauthorized: please sign in again." }, 401);
+    const serviceClient = createClient(supabaseUrl, serviceKey);
+    const { data: userData, error: userErr } = await serviceClient.auth.getUser(jwt);
+    let authedUser = userData?.user ?? null;
+    if (userErr || !authedUser) {
+      // Fallback: check via anon client passing jwt explicitly
+      const userClient = createClient(supabaseUrl, anonKey);
+      const { data: fallbackData, error: fallbackErr } = await userClient.auth.getUser(jwt);
+      if (fallbackErr || !fallbackData?.user) {
+        return jsonResponse(
+          {
+            error: `Unauthorized: please sign in again (${userErr?.message || fallbackErr?.message || "invalid session"}).`,
+          },
+          401
+        );
+      }
+      authedUser = fallbackData.user;
     }
 
     const { data: profile } = await serviceClient
       .from("profiles")
       .select("id, role, status, email, full_name")
-      .eq("id", userData.user.id)
+      .eq("id", authedUser.id)
       .single();
 
     if (!profile || profile.status !== "approved") {

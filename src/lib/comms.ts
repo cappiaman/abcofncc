@@ -7,8 +7,28 @@ import { CommsIntegrationStatus } from '../types';
 import { supabase } from './supabase';
 
 export async function invokeComms<T = any>(payload: Record<string, unknown>): Promise<T> {
+  let {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  const isExpiring = Boolean(
+    session?.expires_at && session.expires_at * 1000 < Date.now() + 30_000
+  );
+  if (!session?.access_token || isExpiring) {
+    const refreshed = await supabase.auth.refreshSession();
+    if (refreshed.data.session) {
+      session = refreshed.data.session;
+    }
+  }
+
+  const headers: Record<string, string> = {};
+  if (session?.access_token) {
+    headers.Authorization = `Bearer ${session.access_token}`;
+  }
+
   const { data, error } = await supabase.functions.invoke('integration-comms', {
     body: payload,
+    headers,
   });
 
   if (error) {
