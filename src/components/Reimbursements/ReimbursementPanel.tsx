@@ -35,6 +35,7 @@ import {
 } from '../../lib/reimbursementPdf';
 import { ExpenseClarificationModal } from '../Expenses/ExpenseClarificationModal';
 import { ExpenseChatModal } from '../Expenses/ExpenseChatModal';
+import { ReceiptPreviewModal } from '../Expenses/ReceiptPreviewModal';
 import { SendVoucherModal } from './SendVoucherModal';
 import { RevokeVoucherModal } from './RevokeVoucherModal';
 import { EditVoucherRefModal } from './EditVoucherRefModal';
@@ -1977,139 +1978,11 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
         </div>
       )}
 
-      {/* Fullscreen Lightbox for Multi-Screenshot / Slip Inspection */}
-      {galleryState && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
-          <div className="w-full max-w-3xl fyn-blue-panel rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
-            <div className="flex items-center justify-between gap-2 p-4 border-b border-slate-800">
-              <div className="min-w-0">
-                <h4 className="text-sm font-bold text-white truncate">{galleryState.title}</h4>
-                <p className="text-xs text-slate-400 truncate">{galleryState.subtitle}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setGalleryState(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {galleryState.items.length > 1 && (
-              <div className="px-4 py-2 bg-black/80 border-b border-slate-800 flex items-center gap-2 overflow-x-auto">
-                {galleryState.items.map((att, idx) => {
-                  const stripUrl = resolveAttachmentImageSrc(att, driveCache, failedImageUrls);
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setGalleryState({ ...galleryState, index: idx })}
-                      className={`p-1 rounded-xl text-xs font-semibold shrink-0 flex items-center gap-1.5 border ${
-                        idx === galleryState.index
-                          ? 'fyn-pill-active text-white'
-                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {stripUrl && (
-                        <img
-                          src={stripUrl}
-                          alt={`Thumb ${idx + 1}`}
-                          className="w-8 h-10 object-cover rounded"
-                        />
-                      )}
-                      <span className="pr-1.5">#{idx + 1}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex-1 overflow-auto p-4 bg-black keep-dark flex items-center justify-center min-h-[280px] relative">
-              {(() => {
-                const current = galleryState.items[galleryState.index];
-                const imgUrl = current
-                  ? resolveAttachmentImageSrc(current, driveCache, failedImageUrls)
-                  : '';
-                if (imgUrl) {
-                  return (
-                    <img
-                      src={imgUrl}
-                      alt={`Screenshot ${galleryState.index + 1}`}
-                      onError={() =>
-                        setFailedImageUrls((prev) => ({ ...prev, [imgUrl]: true }))
-                      }
-                      className="max-w-full max-h-[62vh] object-contain rounded-lg"
-                    />
-                  );
-                }
-                if (isLoadingDriveImages) {
-                  return (
-                    <div className="text-center space-y-2">
-                      <RefreshCw className="w-7 h-7 text-sky-400 animate-spin mx-auto" />
-                      <p className="text-xs text-slate-300">
-                        Loading receipt from Google Drive...
-                      </p>
-                    </div>
-                  );
-                }
-                return (
-                  <p className="text-xs text-slate-400">Preview unavailable — open in Google Drive.</p>
-                );
-              })()}
-            </div>
-
-            <div className="p-3.5 border-t border-slate-800 flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5">
-                {galleryState.items.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setGalleryState({
-                          ...galleryState,
-                          index:
-                            (galleryState.index - 1 + galleryState.items.length) %
-                            galleryState.items.length,
-                        })
-                      }
-                      className="p-1.5 rounded-lg bg-black border border-slate-800 text-slate-200 hover:border-sky-400"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setGalleryState({
-                          ...galleryState,
-                          index: (galleryState.index + 1) % galleryState.items.length,
-                        })
-                      }
-                      className="p-1.5 rounded-lg bg-black border border-slate-800 text-slate-200 hover:border-sky-400"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </>
-                )}
-                <span className="text-slate-400">
-                  Photo {galleryState.index + 1} of {galleryState.items.length}
-                </span>
-              </div>
-
-              {galleryState.items[galleryState.index]?.drive_file_url && (
-                <a
-                  href={galleryState.items[galleryState.index].drive_file_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="fyn-btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open in Google Drive</span>
-                </a>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Multi-Screenshot Gallery Modal with Zoom, Pan, Rotate & Drive Embed Fallback */}
+      <ReceiptPreviewModal
+        gallery={galleryState}
+        onClose={() => setGalleryState(null)}
+      />
 
       {/* Disapprove / Worker Proof Clarification Modal */}
       <ExpenseClarificationModal

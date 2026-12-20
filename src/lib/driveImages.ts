@@ -1,8 +1,8 @@
 // ==============================================================================
 // SHARED GOOGLE DRIVE IMAGE LOADER & CACHE
-// Uses sync-expense Service Account proxy (`fetch_drive_images`) so archived
-// Google Drive screenshots render cleanly across all browsers & modals without
-// third-party Drive cookie or hotlink blocks.
+// Uses sync-expense Service Account proxy (`fetch_drive_images`) in small
+// batches (4 at a time so multi-MB camera photos never hit response limits),
+// plus retry & Google Drive embed fallback URLs.
 // ==============================================================================
 
 import { useEffect, useState } from 'react';
@@ -23,7 +23,31 @@ export function getCachedDriveImage(driveFileId?: string): string {
   return driveMemoryCache[driveFileId] || '';
 }
 
-export async function ensureDriveImagesLoaded(fileIds: string[]): Promise<Record<string, string>> {
+export function buildDriveThumbUrl(driveFileId?: string, size = 1600): string {
+  if (!driveFileId) return '';
+  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveFileId)}&sz=w${size}`;
+}
+
+export function buildDriveEmbedUrl(driveFileId?: string): string {
+  if (!driveFileId) return '';
+  return `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/preview`;
+}
+
+export function clearDriveFailure(fileIds: string[]): void {
+  fileIds.forEach((id) => {
+    const clean = (id || '').trim();
+    if (clean) failedDriveIds.delete(clean);
+  });
+}
+
+export async function ensureDriveImagesLoaded(
+  fileIds: string[],
+  options?: { forceRetry?: boolean }
+): Promise<Record<string, string>> {
+  if (options?.forceRetry) {
+    clearDriveFailure(fileIds);
+  }
+
   const cleanIds = Array.from(
     new Set(
       fileIds
@@ -45,8 +69,9 @@ export async function ensureDriveImagesLoaded(fileIds: string[]): Promise<Record
     }
   }
 
-  for (let i = 0; i < missing.length; i += 25) {
-    const batch = missing.slice(i, i + 25);
+  // Keep batches small (4) because raw mobile camera photos can be 3-6 MB each
+  for (let i = 0; i < missing.length; i += 4) {
+    const batch = missing.slice(i, i + 4);
     const p = fetchDriveImagesBase64(batch)
       .then((res) => {
         Object.entries(res).forEach(([k, v]) => {
@@ -60,7 +85,9 @@ export async function ensureDriveImagesLoaded(fileIds: string[]): Promise<Record
         return res;
       })
       .catch(() => {
+        // Don't permanently blacklist on transient network failures
         batch.forEach((id) => inflightRequests.delete(id));
+        notifyListeners();
         return {};
       });
 
@@ -75,6 +102,7 @@ export async function ensureDriveImagesLoaded(fileIds: string[]): Promise<Record
 export function useDriveImages(fileIds: string[]): {
   images: Record<string, string>;
   isLoading: boolean;
+  retry: (ids?: string[]) => void;
 } {
   const [, setTick] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
@@ -106,14 +134,27 @@ export function useDriveImages(fileIds: string[]): {
     };
   }, [normalizedKey]);
 
-  return { images: driveMemoryCache, isLoading };
+  const retry = (overrideIds?: string[]) => {
+    const ids = overrideIds && overrideIds.length > 0
+      ? overrideIds
+      : normalizedKey
+      ? normalizedKey.split(',')
+      : [];
+    if (ids.length === 0) return;
+    setIsLoading(true);
+    ensureDriveImagesLoaded(ids, { forceRetry: true }).finally(() => {
+      setIsLoading(false);
+    });
+  };
+
+  return { images: driveMemoryCache, isLoading, retry };
 }
 
 /**
  * Resolve best display URL for an attachment:
  * 1) Cached Service-Account Drive base64 image (guaranteed visible, no CORS/cookie failures)
- * 2) Unarchived Supabase Storage public URL
- * 3) Google Drive thumbnail URL (only if Storage failed & not yet failed)
+ * 2) Supabase Storage public URL
+ * 3) Google Drive thumbnail URL (fast fallback when proxy failed or hasn't returned yet)
  */
 export function resolveAttachmentImageSrc(
   att: ReceiptAttachment,
@@ -121,14 +162,20 @@ export function resolveAttachmentImageSrc(
   failedUrls: Record<string, boolean> = {}
 ): string {
   if (att.drive_file_id && driveCache[att.drive_file_id]) {
-    return driveCache[att.drive_file_id];
+    const cached = driveCache[att.drive_file_id];
+    if (!failedUrls[cached]) return cached;
   }
-  const storageUrl = !att.drive_file_id && att.path ? getReceiptImageUrl(att.path) : '';
-  if (storageUrl && !failedUrls[storageUrl]) {
-    return storageUrl;
+  if (att.path) {
+    const storageUrl = getReceiptImageUrl(att.path);
+    if (storageUrl && !failedUrls[storageUrl]) {
+      return storageUrl;
+    }
   }
-  if (att.path && !failedUrls[getReceiptImageUrl(att.path)]) {
-    return getReceiptImageUrl(att.path);
+  if (att.drive_file_id) {
+    const thumbUrl = buildDriveThumbUrl(att.drive_file_id, 1600);
+    if (thumbUrl && !failedUrls[thumbUrl]) {
+      return thumbUrl;
+    }
   }
   return '';
 }
