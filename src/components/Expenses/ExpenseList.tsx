@@ -252,7 +252,11 @@ export const ExpenseList: React.FC<ExpenseListProps> = ({
               : 'text-slate-400 hover:text-white'
           }`}
         >
-          All Expenses ({expenses.length})
+          {canViewAllExpenses ? 'All Expenses' : 'My Transactions'} (
+          {canViewAllExpenses
+            ? expenses.length
+            : expenses.filter((e) => user?.id && e.user_id === user.id).length}
+          )
         </button>
         <button
           type="button"

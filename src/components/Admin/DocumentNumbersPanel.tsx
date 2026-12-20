@@ -56,6 +56,9 @@ export const DocumentNumbersAndDefaultsPanel: React.FC<DocumentNumbersAndDefault
         supabase.from('document_sequences').select('*').order('id'),
         supabase.from('app_settings').select('*').eq('id', 'default').single(),
       ]);
+      if (seqRes.error) {
+        setSeqMsg({ type: 'error', text: seqRes.error.message });
+      }
       if (seqRes.data) setSequences(seqRes.data as DocumentSequenceConfig[]);
       if (cfgRes.data) {
         const cfg = cfgRes.data as AppSettings;

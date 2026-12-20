@@ -265,13 +265,50 @@ const MainContent: React.FC = () => {
     (e) => user?.id && e.user_id === user.id && e.review_status === 'disapproved'
   );
 
-  // Route user to an allowed default tab if current tab isn't permitted for their role (e.g. CA lands on CA & Govt Reports)
+  // Ensure active tab is always allowed for the current signed-in user/role (even when switching accounts in the same tab)
   useEffect(() => {
     if (!user || isLoading || !profile) return;
-    if (profile.role === 'ca' && activeTab === 'log' && !canLogExpense && canViewCa) {
-      setActiveTab('ca_panel');
+    const isAllowed: Record<NavTab, boolean> = {
+      log: canLogExpense,
+      history: canViewHistory,
+      reimbursements: canManageReimbursements,
+      reimbursement_history:
+        canManageReimbursements ||
+        hasPermission('reimbursement_history_all') ||
+        hasPermission('my_account'),
+      ca_panel: canViewCa,
+      projects: canViewProjects,
+      summary: canViewSummary,
+      account: hasPermission('my_account'),
+      admin: canAccessAdminOrHr,
+    };
+    if (!isAllowed[activeTab]) {
+      const nextTab = (
+        canLogExpense
+          ? 'log'
+          : canViewCa
+          ? 'ca_panel'
+          : canViewHistory
+          ? 'history'
+          : hasPermission('my_account')
+          ? 'account'
+          : 'reimbursement_history'
+      ) as NavTab;
+      setActiveTab(nextTab);
     }
-  }, [user, profile?.role, isLoading, canLogExpense, canViewCa]);
+  }, [
+    user?.id,
+    profile?.role,
+    isLoading,
+    activeTab,
+    canLogExpense,
+    canViewHistory,
+    canManageReimbursements,
+    canViewCa,
+    canViewProjects,
+    canViewSummary,
+    canAccessAdminOrHr,
+  ]);
 
   // Intercept Microsoft Outlook OAuth redirect callback (`?code=...&state=outlook_oauth_abcofncc`)
   useEffect(() => {
