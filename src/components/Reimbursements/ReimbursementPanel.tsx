@@ -1932,8 +1932,8 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                       isRevoked ? 'border-rose-500/40 opacity-85' : ''
                     }`}
                   >
-                    <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-3">
-                      <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex flex-col gap-3">
+                      <div className="space-y-1.5 min-w-0 w-full">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span
                             className={`font-mono text-xs font-bold ${
@@ -1994,7 +1994,7 @@ export const ReimbursementPanel: React.FC<ReimbursementPanelProps> = ({
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-800/80 w-full">
                         {(rmb.payment_slip_drive_url || rmb.payment_slip_path) && (
                           <button
                             type="button"
